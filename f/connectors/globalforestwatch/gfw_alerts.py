@@ -18,9 +18,11 @@ from f.common_logic.db_operations import (
     DynSelect_existing_db_table_name,
     StructuredDBWriter,
     conninfo,
-    existing_db_table_name as list_dataset_tables,
     postgresql,
     resolve_db_table_name,
+)
+from f.common_logic.db_operations import (
+    existing_db_table_name as list_dataset_tables,
 )
 from f.common_logic.file_operations import save_data_to_file
 from f.connectors.geojson.geojson_to_postgres import main as save_geojson_to_postgres
@@ -267,7 +269,7 @@ def prepare_gfw_metadata(alerts: list, type_of_alert: str, max_months_lookback: 
     alerts : list
         A list of alerts fetched from GFW API.
     type_of_alert : str
-        The type of alert being processed (e.g., 'nasa_viirs_fire_alerts', 'gfw_integrated_alerts').
+        The type of alert being processed (e.g., 'nasa_viirs_fire_alerts', 'gfw_integrated_alerts', 'umd_glad_dist_alerts').
     max_months_lookback : int
         Number of months to look back when processing metadata.
 
@@ -296,6 +298,8 @@ def prepare_gfw_metadata(alerts: list, type_of_alert: str, max_months_lookback: 
         "glad_alerts": "deforestation",
         "radd_alerts": "deforestation",
         "modis_alerts": "deforestation",
+        # DIST-ALERT covers vegetation loss in all ecosystems, not just forests.
+        "umd_glad_dist_alerts": "disturbance",
     }
 
     description_alerts = alert_descriptions.get(type_of_alert, "deforestation")

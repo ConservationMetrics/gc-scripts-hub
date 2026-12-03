@@ -1,10 +1,10 @@
-summary: 'Global Nature Watch: Fetch Alerts'
+summary: "Global Nature Watch: Fetch Alerts"
 description: Fetch alerts from the Global Nature Watch API
-lock: '!inline f/connectors/globalforestwatch/gfw_alerts.script.lock'
+lock: "!inline f/connectors/globalforestwatch/gfw_alerts.script.lock"
 concurrency_time_window_s: 0
 kind: script
 schema:
-  $schema: 'https://json-schema.org/draft/2020-12/schema'
+  $schema: "https://json-schema.org/draft/2020-12/schema"
   type: object
   order:
     - type_of_alert
@@ -72,7 +72,7 @@ schema:
       default: null
       nullable: true
       originalType: string
-      pattern: '^.{1,54}$'
+      pattern: "^.{1,54}$"
       showExpr: "fields.destination_action != 'use_existing_dataset'"
       title: Dataset name
     gfw:
@@ -95,14 +95,16 @@ schema:
       type: string
       description: >-
         The type of alert to fetch from the Global Nature Watch API. This can be
-        one of the following:  `gfw_integrated_alerts` (recommended), 
-        `nasa_viirs_fire_alerts`, `gfw_radd_alerts`, `umd_glad_landsat_alerts`, 
-        or `umd_glad_sentinel2_alerts.
+        one of the following:  `gfw_integrated_alerts` (recommended),
+        `nasa_viirs_fire_alerts`, `gfw_radd_alerts`, `umd_glad_landsat_alerts`,
+        `umd_glad_sentinel2_alerts`, or `umd_glad_dist_alerts` (DIST-ALERT:
+        vegetation disturbance in all ecosystems, not just forests).
       default: null
       enum:
         - gfw_integrated_alerts
         - gfw_radd_alerts
         - nasa_viirs_fire_alerts
+        - umd_glad_dist_alerts
         - umd_glad_landsat_alerts
         - umd_glad_sentinel2_alerts
       originalType: string

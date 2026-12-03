@@ -14,6 +14,7 @@ Currently, we support fetching the following alerts from GNW:
 * [Integrated deforestation alerts](https://data.globalforestwatch.org/datasets/gfw::integrated-deforestation-alerts/about)
 * [GLAD alerts](https://glad.umd.edu/dataset/glad-forest-alerts) - either Landsat or Sentinel-2
 * [RADD alerts](https://data.globalforestwatch.org/datasets/gfw::deforestation-alerts-radd/about)
+* [DIST-ALERT](https://doi.org/10.5067/SNWG/OPERA_L3_DIST-ALERT-HLS_V1.001) (`umd_glad_dist_alerts`): Vegetation disturbance alerts for all ecosystems (not just forests), at 30 m resolution and updated weekly. Confidence is `nominal` (2–3 consecutive detections) or `high` (4 or more). These are stored with `description_alerts` set to `disturbance` in the metadata table.
 * [NASA VIIRS fire alerts](https://data.globalforestwatch.org/documents/gfw::viirs-active-fires/about)
 
 You can use these scripts to download data from GNW for your own analytical purposes, or to visualize them in a tool like QGIS or [Guardian Connector Explorer](https://github.com/conservationmetrics/gc-explorer). 

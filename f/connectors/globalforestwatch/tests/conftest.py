@@ -30,6 +30,11 @@ def gfw_server(mocked_responses):
         json=server_responses.nasa_viirs_fire_alerts_months_2025_jan_mar(),
         status=200,
     )
+    mocked_responses.post(
+        "https://data-api.globalforestwatch.org/dataset/umd_glad_dist_alerts/latest/query",
+        json=server_responses.umd_glad_dist_alerts(),
+        status=200,
+    )
 
     gfw_api = dict(api_key="my-api-key")
 
