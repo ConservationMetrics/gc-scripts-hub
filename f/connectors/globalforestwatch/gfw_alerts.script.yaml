@@ -1,5 +1,5 @@
-summary: 'Global Forest Watch: Fetch Alerts'
-description: Fetch alerts from the Global Forest Watch API
+summary: 'Global Nature Watch: Fetch Alerts'
+description: Fetch alerts from the Global Nature Watch API
 lock: '!inline f/connectors/globalforestwatch/gfw_alerts.script.lock'
 concurrency_time_window_s: 0
 kind: script
@@ -78,9 +78,9 @@ schema:
     gfw:
       type: object
       description: >-
-        The API key for accessing the Global Forest Watch API. Please note that 
+        The API key for accessing the Global Nature Watch API. Please note that 
         this year expires after 1 year. For now, you can obtain a new API key
-        from  the Global Forest Watch API.
+        from  the Global Nature Watch API.
       default: null
       format: resource-gfw
     max_months_lookback:
@@ -94,7 +94,7 @@ schema:
     type_of_alert:
       type: string
       description: >-
-        The type of alert to fetch from the Global Forest Watch API. This can be
+        The type of alert to fetch from the Global Nature Watch API. This can be
         one of the following:  `gfw_integrated_alerts` (recommended), 
         `nasa_viirs_fire_alerts`, `gfw_radd_alerts`, `umd_glad_landsat_alerts`, 
         or `umd_glad_sentinel2_alerts.
