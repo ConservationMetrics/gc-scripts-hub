@@ -6,9 +6,11 @@ This script fetches observations, tracks, and category definitions from the REST
 
 For example, with a `table_prefix` of "comapeo" and a `name` of "My Mapeo Project", this script will create Postgres tables named `comapeo_my_mapeo_project_observations` and `comapeo_my_mapeo_project_tracks`. 
 
-**Upstream deletions.** Each pull removes observations and tracks explicitly marked `deleted: true` from the active GeoJSON and the corresponding warehouse table, using the source `docId`. A later pull restores a record if CoMapeo returns it as active. Records missing from the response keep their existing warehouse rows.
+**Deleting an observation or track.** Suppose you delete a training observation in CoMapeo after it has already appeared on a map. When the archive server reports the deletion, the connector removes the matching record from the warehouse table and the GeoJSON export. If you undo the deletion in CoMapeo, the record appears again once the connector receives it. The same applies to tracks. Downloaded attachments stay on disk.
 
-On the first deletion, the connector saves a reference file beside the active export, such as `my_mapeo_project_observations__deleted.geojson`. The file keeps the most recently captured tombstone per ID, including after a restore. A sidecar failure logs a warning and warehouse cleanup continues. Existing attachments stay on disk. Warehouse writes use autocommit, so a failed run can leave partial results.
+You can find a copy of each deleted record beside the export, in a file such as `my_mapeo_project_observations__deleted.geojson`. It keeps the latest deletion the connector saw for each record, even if you later restore it. If the connector can’t save this file, it logs a warning and still removes the record from the dataset.
+
+The connector only removes a warehouse row when the server marks its `docId` as `deleted: true`. If a run fails partway through, changes already written to the warehouse remain in place.
 
 **Attachments:** media attachment files (e.g. photos and audio) for observations will be stored in the following directory schema: `{attachment_root}/comapeo/{project_name}/attachments/...`. (Tracks do not have attachments, so no attachment downloading is performed for tracks.)
 
