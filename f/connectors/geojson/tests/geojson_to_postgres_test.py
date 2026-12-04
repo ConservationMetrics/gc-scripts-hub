@@ -71,6 +71,23 @@ def test_script_e2e(pg_database):
             assert cursor.fetchone() is None
 
 
+def test_import_preserves_deleted_property(pg_database, tmp_path):
+    path = tmp_path / "ordinary.geojson"
+    feature = {
+        "type": "Feature",
+        "id": "example",
+        "geometry": None,
+        "properties": {"deleted": True},
+    }
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": [feature]}))
+    main(pg_database, "ordinary", path.name, tmp_path)
+    with psycopg.connect(**pg_database) as conn:
+        assert conn.execute("SELECT _id, deleted FROM ordinary").fetchone() == (
+            "example",
+            "true",
+        )
+
+
 def test_transform_geojson_data_with_missing_ids():
     """Test that features without IDs get auto-generated random UUIDs."""
     # Create a temporary GeoJSON file without IDs
