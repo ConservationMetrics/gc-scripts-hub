@@ -6,6 +6,12 @@ This script fetches observations, tracks, and category definitions from the REST
 
 For example, with a `table_prefix` of "comapeo" and a `name` of "My Mapeo Project", this script will create Postgres tables named `comapeo_my_mapeo_project_observations` and `comapeo_my_mapeo_project_tracks`. 
 
+**Deleting an observation or track.** Suppose you delete a training observation in CoMapeo after it has already appeared on a map. When the archive server reports the deletion, the connector removes the matching record from the warehouse table and the GeoJSON export. If you undo the deletion in CoMapeo, the record appears again once the connector receives it. The same applies to tracks. Downloaded attachments stay on disk.
+
+You can find a copy of each deleted record beside the export, in a file such as `my_mapeo_project_observations__deleted.geojson`. It keeps the latest deletion the connector saw for each record, even if you later restore it. If the connector can’t save this file, it logs a warning and still removes the record from the dataset.
+
+The connector only removes a warehouse row when the server marks its `docId` as `deleted: true`. If a run fails partway through, changes already written to the warehouse remain in place.
+
 **Attachments:** media attachment files (e.g. photos and audio) for observations will be stored in the following directory schema: `{attachment_root}/comapeo/{project_name}/attachments/...`. (Tracks do not have attachments, so no attachment downloading is performed for tracks.)
 
 **Presets and fields:** In CoMapeo, category definitions are stored as `presetRef`, and fields for each category are stored as `fieldRef`. The complete preset and field configurations are saved as `{attachment_root}/comapeo/{project_name}/presets.json` and `{attachment_root}/comapeo/{project_name}/fields.json`, respectively,for archiving and future interpretation by humans or large language models (see https://github.com/ConservationMetrics/gc-scripts-hub/issues/178 for more details). The script also extracts key fields from the presets (`name`, `terms`, `color`, and icon filename) to enrich observation and track data in the database, and adds a `category_icon` field to each observation that contains the icon filename (e.g., `"camp.png"`).
