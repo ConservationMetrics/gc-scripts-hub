@@ -6,6 +6,10 @@ This script fetches observations, tracks, and category definitions from the REST
 
 For example, with a `table_prefix` of "comapeo" and a `name` of "My Mapeo Project", this script will create Postgres tables named `comapeo_my_mapeo_project_observations` and `comapeo_my_mapeo_project_tracks`. 
 
+**Upstream deletions.** Each pull removes observations and tracks explicitly marked `deleted: true` from the active GeoJSON and the corresponding warehouse table, using the source `docId`. A later pull restores a record if CoMapeo returns it as active. Records missing from the response keep their existing warehouse rows.
+
+On the first deletion, the connector saves a reference file beside the active export, such as `my_mapeo_project_observations__deleted.geojson`. The file keeps the most recently captured tombstone per ID, including after a restore. A sidecar failure logs a warning and warehouse cleanup continues. Existing attachments stay on disk. Warehouse writes use autocommit, so a failed run can leave partial results.
+
 **Attachments:** media attachment files (e.g. photos and audio) for observations will be stored in the following directory schema: `{attachment_root}/comapeo/{project_name}/attachments/...`. (Tracks do not have attachments, so no attachment downloading is performed for tracks.)
 
 **Presets and fields:** In CoMapeo, category definitions are stored as `presetRef`, and fields for each category are stored as `fieldRef`. The complete preset and field configurations are saved as `{attachment_root}/comapeo/{project_name}/presets.json` and `{attachment_root}/comapeo/{project_name}/fields.json`, respectively,for archiving and future interpretation by humans or large language models (see https://github.com/ConservationMetrics/gc-scripts-hub/issues/178 for more details). The script also extracts key fields from the presets (`name`, `terms`, `color`, and icon filename) to enrich observation and track data in the database, and adds a `category_icon` field to each observation that contains the icon filename (e.g., `"camp.png"`).
