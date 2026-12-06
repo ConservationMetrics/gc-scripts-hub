@@ -117,6 +117,40 @@ def glad_alerts():
     }
 
 
+def umd_glad_dist_alerts():
+    # Field names follow the `umd_glad_dist_alerts` dataset schema on the Data API
+    # (`/dataset/umd_glad_dist_alerts/latest/fields`). DIST-ALERT has two confidence
+    # levels: "nominal" (2-3 anomalous observations) and "high" (4+).
+    return {
+        "data": [
+            {
+                "latitude": 5.70545,
+                "longitude": -55.22595,
+                "umd_glad_dist_alerts__date": "2025-08-14",
+                "umd_glad_dist_alerts__confidence": "high",
+            },
+            {
+                "latitude": 5.70515,
+                "longitude": -55.22565,
+                "umd_glad_dist_alerts__date": "2025-08-14",
+                "umd_glad_dist_alerts__confidence": "nominal",
+            },
+            {
+                "latitude": 5.69985,
+                "longitude": -55.21835,
+                "umd_glad_dist_alerts__date": "2025-09-02",
+                "umd_glad_dist_alerts__confidence": "high",
+            },
+            {
+                "latitude": 5.69955,
+                "longitude": -55.21805,
+                "umd_glad_dist_alerts__date": "2025-09-27",
+                "umd_glad_dist_alerts__confidence": "nominal",
+            },
+        ]
+    }
+
+
 def nasa_viirs_fire_alerts_months_2025_jan_mar():
     return {
         "data": [
