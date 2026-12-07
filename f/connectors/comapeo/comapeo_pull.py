@@ -6,16 +6,14 @@ import json
 import logging
 import mimetypes
 from collections import Counter
-from functools import partial
 from os import listdir
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TypedDict
 
 import requests
 
 from f.common_logic.db_operations import StructuredDBWriter, conninfo, postgresql
-from f.common_logic.file_operations import get_safe_file_path, save_data_to_file
+from f.common_logic.file_operations import save_data_to_file
 from f.common_logic.identifier_utils import (
     normalize_and_snakecase_keys,
     normalize_identifier,
@@ -993,8 +991,8 @@ def save_missing_attachments_geojson(
     return len(failed_observations_info)
 
 
-def stage_dataset(records, transform, project_dir, stem):
-    """Partition on raw source fields before flattening any user tags."""
+def get_deleted_ids(records, stem):
+    """Read deletion flags and IDs before flattening any user tags."""
     active_ids = set()
     deleted_ids = set()
     for record in records:
@@ -1011,36 +1009,7 @@ def stage_dataset(records, transform, project_dir, stem):
             f"{stem}: conflicting active and deleted records for the same docId"
         )
 
-    features = transform(records)
-    if deleted_ids:
-        try:
-            merge_deleted_features(
-                project_dir,
-                stem,
-                [feature for feature in features if feature["id"] in deleted_ids],
-            )
-        except Exception as exc:
-            logger.warning("Failed to capture deleted features for %s: %s", stem, exc)
-
-    return features, deleted_ids
-
-
-def merge_deleted_features(project_dir, stem, features):
-    """Keep the latest seen tombstone per ID, also across upstream restores."""
-    project_dir.mkdir(parents=True, exist_ok=True)
-    path = get_safe_file_path(project_dir, f"{stem}__deleted", "geojson")
-    by_id = {}
-    if path.exists():
-        with path.open() as previous:
-            by_id = {item["id"]: item for item in json.load(previous)["features"]}
-    by_id.update((feature["id"], feature) for feature in features)
-    with TemporaryDirectory(dir=project_dir) as tmp:
-        staged = Path(tmp) / path.name
-        with staged.open("w") as output:
-            json.dump(
-                {"type": "FeatureCollection", "features": list(by_id.values())}, output
-            )
-        staged.replace(path)
+    return deleted_ids
 
 
 def download_and_transform_comapeo_data(
@@ -1133,16 +1102,14 @@ def download_and_transform_comapeo_data(
             download_project_observations(server_url, session, project_id, project_dir)
         )
 
-        comapeo_data[(sanitized_project_name, "observations")] = stage_dataset(
-            observations,
-            partial(
-                transform_comapeo_observations,
-                project_name=project_name,
-                project_id=project_id,
-                preset_mapping=preset_mapping,
+        deleted_observation_ids = get_deleted_ids(
+            observations, f"{sanitized_project_name}_observations"
+        )
+        comapeo_data[(sanitized_project_name, "observations")] = (
+            transform_comapeo_observations(
+                observations, project_name, project_id, preset_mapping
             ),
-            project_dir,
-            f"{sanitized_project_name}_observations",
+            deleted_observation_ids,
         )
 
         # Save observations with failed attachments to a separate GeoJSON file
@@ -1156,17 +1123,12 @@ def download_and_transform_comapeo_data(
         total_failed_observations_count += failed_count
 
         tracks = download_project_tracks(server_url, session, project_id)
-        comapeo_data[(sanitized_project_name, "tracks")] = stage_dataset(
-            tracks,
-            partial(
-                transform_comapeo_tracks,
-                project_name=project_name,
-                project_id=project_id,
-                server_url=server_url,
-                session=session,
+        deleted_track_ids = get_deleted_ids(tracks, f"{sanitized_project_name}_tracks")
+        comapeo_data[(sanitized_project_name, "tracks")] = (
+            transform_comapeo_tracks(
+                tracks, project_name, project_id, server_url, session
             ),
-            project_dir,
-            f"{sanitized_project_name}_tracks",
+            deleted_track_ids,
         )
 
         # Aggregate statistics

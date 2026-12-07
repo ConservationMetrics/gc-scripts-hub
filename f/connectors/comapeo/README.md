@@ -10,8 +10,6 @@ For example, with a `table_prefix` of "comapeo" and a `name` of "My Mapeo Projec
 
 The GeoJSON export written to the data lake still includes all features from the last non-empty response, including records marked as deleted.
 
-You can find a copy of each deleted record beside the export, in a file such as `my_mapeo_project_observations__deleted.geojson`. It keeps the latest deletion the connector saw for each record, even if you later restore it. If the connector can’t save this file, it logs a warning and still removes the record from the warehouse table.
-
 The connector only removes a warehouse row when the server marks its `docId` as `deleted: true`. If a run fails partway through, changes already written to the warehouse remain in place.
 
 **Attachments:** media attachment files (e.g. photos and audio) for observations will be stored in the following directory schema: `{attachment_root}/comapeo/{project_name}/attachments/...`. (Tracks do not have attachments, so no attachment downloading is performed for tracks.)

@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -86,50 +85,25 @@ def test_deletion_restore_and_replay(pull, tmp_path, pg_database):
             assert [feature["id"] for feature in exported_features] == ["training"]
             assert exported_features[0]["properties"]["deleted"] == "True"
             assert exported_features[0]["properties"]["version_id"] == version
-            sidecar = directory / f"workshop_{kind}__deleted.geojson"
-            features = json.loads(sidecar.read_text())["features"]
-            assert len(features) == 1
-            assert features[0]["id"] == "training"
-            assert features[0]["geometry"] is None
-            assert features[0]["properties"]["version_id"] == version
+            assert exported_features[0]["geometry"] is None
+            assert not (directory / f"workshop_{kind}__deleted.geojson").exists()
 
     pull({"data": [active]}, [active])
     pull({"data": []})  # Valid empty responses preserve previous outputs.
     for kind in ("observations", "tracks"):
         assert warehouse_ids(pg_database, kind) == ["training"]
         assert feature_ids(directory / f"workshop_{kind}.geojson") == ["training"]
-        assert feature_ids(directory / f"workshop_{kind}__deleted.geojson") == [
-            "training"
-        ]
 
 
-@pytest.mark.parametrize("failure", ["read", "write"])
-def test_sidecar_failure_still_cleans_warehouse(
-    pull, tmp_path, pg_database, caplog, monkeypatch, failure
-):
+def test_mixed_response_keeps_tombstone_only_in_geojson(pull, tmp_path, pg_database):
     pull({"data": [{"docId": "training"}, {"docId": "keep"}]})
     directory = tmp_path / "comapeo/workshop"
-    sidecar = directory / "workshop_observations__deleted.geojson"
-    old_contents = (
-        "incomplete JSON"
-        if failure == "read"
-        else '{"type":"FeatureCollection","features":[]}'
-    )
-    sidecar.write_text(old_contents)
-    if failure == "write":
-
-        def fail_replace(self, target):
-            raise OSError("sidecar replacement failed")
-
-        monkeypatch.setattr(Path, "replace", fail_replace)
     pull({"data": [{"docId": "training", "deleted": True}, {"docId": "keep"}]})
     assert warehouse_ids(pg_database, "observations") == ["keep"]
     assert feature_ids(directory / "workshop_observations.geojson") == [
         "training",
         "keep",
     ]
-    assert sidecar.read_text() == old_contents
-    assert "Failed to capture deleted features" in caplog.text
 
 
 def test_invalid_pull_preserves_table_and_file(pull, tmp_path, pg_database):
