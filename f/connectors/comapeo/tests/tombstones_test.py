@@ -81,7 +81,11 @@ def test_deletion_restore_and_replay(pull, tmp_path, pg_database):
         pull({"data": [observation]}, [deleted])
         for kind in ("observations", "tracks"):
             assert warehouse_ids(pg_database, kind) == []
-            assert feature_ids(directory / f"workshop_{kind}.geojson") == []
+            export = directory / f"workshop_{kind}.geojson"
+            exported_features = json.loads(export.read_text())["features"]
+            assert [feature["id"] for feature in exported_features] == ["training"]
+            assert exported_features[0]["properties"]["deleted"] == "True"
+            assert exported_features[0]["properties"]["version_id"] == version
             sidecar = directory / f"workshop_{kind}__deleted.geojson"
             features = json.loads(sidecar.read_text())["features"]
             assert len(features) == 1
@@ -120,7 +124,10 @@ def test_sidecar_failure_still_cleans_warehouse(
         monkeypatch.setattr(Path, "replace", fail_replace)
     pull({"data": [{"docId": "training", "deleted": True}, {"docId": "keep"}]})
     assert warehouse_ids(pg_database, "observations") == ["keep"]
-    assert feature_ids(directory / "workshop_observations.geojson") == ["keep"]
+    assert feature_ids(directory / "workshop_observations.geojson") == [
+        "training",
+        "keep",
+    ]
     assert sidecar.read_text() == old_contents
     assert "Failed to capture deleted features" in caplog.text
 

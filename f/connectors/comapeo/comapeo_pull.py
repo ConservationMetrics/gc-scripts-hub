@@ -20,7 +20,7 @@ from f.common_logic.identifier_utils import (
     normalize_and_snakecase_keys,
     normalize_identifier,
 )
-from f.connectors.geojson.geojson_to_postgres import main as save_geojson_to_postgres
+from f.connectors.geojson.geojson_to_postgres import transform_geojson_features
 
 
 class comapeo_server(TypedDict):
@@ -91,22 +91,27 @@ def main(
         features,
         deleted_ids,
     ) in comapeo_projects_geojson.items():
-        if not features and not deleted_ids:
+        if not features:
             continue
         stem = f"{project_name}_{data_type}"
         table_name = f"{db_table_prefix}_{stem}"
         storage_path = Path(attachment_root) / db_table_prefix / project_name
-        storage_path.mkdir(parents=True, exist_ok=True)
-        geojson_path = get_safe_file_path(storage_path, stem, "geojson")
-        with geojson_path.open("w") as output:
-            json.dump({"type": "FeatureCollection", "features": features}, output)
+        # Keep tombstones in the written GeoJSON. Filter them only for the warehouse.
+        save_data_to_file(
+            {"type": "FeatureCollection", "features": features},
+            stem,
+            storage_path,
+            file_type="geojson",
+        )
 
-        if features:
-            save_geojson_to_postgres(
-                db, table_name, geojson_path, attachment_root, False
-            )
+        writer = StructuredDBWriter(conninfo(db), table_name)
+        active_features = [
+            feature for feature in features if feature["id"] not in deleted_ids
+        ]
+        if active_features:
+            writer.handle_output(transform_geojson_features(active_features))
         if deleted_ids:
-            StructuredDBWriter(conninfo(db), table_name).delete_by_ids(deleted_ids)
+            writer.delete_by_ids(list(deleted_ids))
 
     if stats["attachment_failed"] > 0:
         error_msg = (
@@ -990,30 +995,34 @@ def save_missing_attachments_geojson(
 
 def stage_dataset(records, transform, project_dir, stem):
     """Partition on raw source fields before flattening any user tags."""
-    active = []
-    deleted = {}
+    active_ids = set()
+    deleted_ids = set()
     for record in records:
         doc_id = record.get("docId")
         if not isinstance(doc_id, str) or not doc_id.strip():
             raise ValueError(f"{stem}: missing or invalid source docId")
         if record.get("deleted") is True:
-            deleted[doc_id] = record
+            deleted_ids.add(doc_id)
         else:
-            active.append(record)
+            active_ids.add(doc_id)
 
-    if any(record["docId"] in deleted for record in active):
+    if active_ids & deleted_ids:
         raise ValueError(
             f"{stem}: conflicting active and deleted records for the same docId"
         )
 
-    features = transform(active)
-    if deleted:
+    features = transform(records)
+    if deleted_ids:
         try:
-            merge_deleted_features(project_dir, stem, transform(list(deleted.values())))
+            merge_deleted_features(
+                project_dir,
+                stem,
+                [feature for feature in features if feature["id"] in deleted_ids],
+            )
         except Exception as exc:
             logger.warning("Failed to capture deleted features for %s: %s", stem, exc)
 
-    return features, list(deleted)
+    return features, deleted_ids
 
 
 def merge_deleted_features(project_dir, stem, features):
@@ -1062,7 +1071,7 @@ def download_and_transform_comapeo_data(
     tuple
         A tuple containing:
         - comapeo_data : dict
-            A dictionary where keys are tuples of (project_name, data_type) and values are (active GeoJSON features, deleted IDs).
+            A dictionary where keys are tuples of (project_name, data_type) and values are (all GeoJSON features, deleted IDs).
             data_type is either "observations" or "tracks".
         - stats : Counter
             A Counter containing aggregated statistics across all projects:

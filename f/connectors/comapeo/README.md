@@ -6,9 +6,11 @@ This script fetches observations, tracks, and category definitions from the REST
 
 For example, with a `table_prefix` of "comapeo" and a `name` of "My Mapeo Project", this script will create Postgres tables named `comapeo_my_mapeo_project_observations` and `comapeo_my_mapeo_project_tracks`. 
 
-**Deleting an observation or track.** Suppose you delete a training observation in CoMapeo after it has already appeared on a map. When the archive server reports the deletion, the connector removes the matching record from the warehouse table and the GeoJSON export. If you undo the deletion in CoMapeo, the record appears again once the connector receives it. The same applies to tracks. Downloaded attachments stay on disk.
+**Deleting an observation or track.** When the CoMapeo archive server reports a row as deleted (aka, tombstoned), the connector removes the matching record from the warehouse table. If you undo the deletion in CoMapeo, the record appears in the warehouse again once the connector receives it.
 
-You can find a copy of each deleted record beside the export, in a file such as `my_mapeo_project_observations__deleted.geojson`. It keeps the latest deletion the connector saw for each record, even if you later restore it. If the connector can’t save this file, it logs a warning and still removes the record from the dataset.
+The GeoJSON export written to the data lake still includes all features from the last non-empty response, including records marked as deleted.
+
+You can find a copy of each deleted record beside the export, in a file such as `my_mapeo_project_observations__deleted.geojson`. It keeps the latest deletion the connector saw for each record, even if you later restore it. If the connector can’t save this file, it logs a warning and still removes the record from the warehouse table.
 
 The connector only removes a warehouse row when the server marks its `docId` as `deleted: true`. If a run fails partway through, changes already written to the warehouse remain in place.
 

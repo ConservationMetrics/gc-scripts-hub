@@ -78,8 +78,13 @@ def transform_geojson_data(geojson_path):
     with open(geojson_path, "r") as f:
         geojson_data = json.load(f)
 
+    return transform_geojson_features(geojson_data["features"])
+
+
+def transform_geojson_features(features):
+    """Convert GeoJSON features into rows for the warehouse writer."""
     transformed_geojson_data = []
-    for i, feature in enumerate(geojson_data["features"]):
+    for feature in features:
         # TODO: consider using a more deterministic ID generation method,
         # once we are ready to tackle the challenge of appending data
         # to existing tables with existing IDs
