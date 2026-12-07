@@ -816,9 +816,8 @@ def transform_comapeo_observations(
         # Convert all keys (except docId) from camelCase to snake_case
         special_case_keys = {"docId"}
         observation = normalize_and_snakecase_keys(observation, special_case_keys)
-        observation.pop(
-            "_id", None
-        )  # Reserved for the feature ID by the warehouse importer.
+        # prevent user supplied _id from overriding warehouse row id
+        observation.pop("_id", None)
 
         # Add project-specific information
         _add_project_metadata(observation, project_name, project_id)
