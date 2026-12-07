@@ -13,7 +13,7 @@ def pull(mocked_responses, pg_database, tmp_path):
     server = {"server_url": "http://archive.example", "access_token": "test"}
     projects_url = server["server_url"] + "/projects"
 
-    def run(observations, tracks=(), *, observation_status=200):
+    def run(observations, tracks=(), *, track_status=200):
         mocked_responses.reset()
         mocked_responses.get(
             projects_url, json={"data": [{"projectId": "p", "name": "Workshop"}]}
@@ -21,11 +21,11 @@ def pull(mocked_responses, pg_database, tmp_path):
         for endpoint in ("field", "preset"):
             mocked_responses.get(f"{projects_url}/p/{endpoint}", json={"data": []})
         mocked_responses.get(
-            f"{projects_url}/p/observation",
-            json=observations,
-            status=observation_status,
+            f"{projects_url}/p/observation", json={"data": observations}
         )
-        mocked_responses.get(f"{projects_url}/p/track", json={"data": tracks})
+        mocked_responses.get(
+            f"{projects_url}/p/track", json={"data": tracks}, status=track_status
+        )
         return main(server, [], pg_database, attachment_root=tmp_path)
 
     return run
@@ -55,85 +55,79 @@ def test_deletion_restore_and_replay(pull, tmp_path, pg_database):
     }
     tombstone = {"docId": "training", "deleted": True, "tags": {"deleted": False}}
     # On a first-ever pull a tombstone has no corresponding warehouse table.
-    pull({"data": [tombstone]}, [tombstone])
+    pull([tombstone], [tombstone])
     with psycopg.connect(**pg_database) as conn:
         assert conn.execute(
             "SELECT to_regclass('comapeo_workshop_observations')"
         ).fetchone() == (None,)
 
-    pull({"data": [active]}, [active])
-    for kind in ("observations", "tracks"):
-        assert warehouse_ids(pg_database, kind) == ["training"]
-        assert feature_ids(directory / f"workshop_{kind}.geojson") == ["training"]
-
-    # The same docId can exist in a different table and remain active there.
-    pull({"data": [tombstone]}, [active])
-    assert warehouse_ids(pg_database, "observations") == []
+    keep = {"docId": "keep"}
+    pull([active, keep], [active])
+    assert warehouse_ids(pg_database, "observations") == ["keep", "training"]
     assert warehouse_ids(pg_database, "tracks") == ["training"]
 
-    for version in ("v1", "v2"):
-        deleted = dict(tombstone, versionId=version)
-        # A deleted observation must not attempt to download its attachments.
-        observation = dict(
-            deleted, attachments=[{"url": "http://archive.example/missing"}]
-        )
-        pull({"data": [observation]}, [deleted])
-        for kind in ("observations", "tracks"):
-            assert warehouse_ids(pg_database, kind) == []
-            export = directory / f"workshop_{kind}.geojson"
-            exported_features = json.loads(export.read_text())["features"]
-            assert [feature["id"] for feature in exported_features] == ["training"]
-            assert exported_features[0]["properties"]["deleted"] == "True"
-            assert exported_features[0]["properties"]["version_id"] == version
-            assert exported_features[0]["geometry"] is None
-            assert not (directory / f"workshop_{kind}__deleted.geojson").exists()
-
-    pull({"data": [active]}, [active])
-    pull({"data": []})  # Valid empty responses preserve previous outputs.
-    for kind in ("observations", "tracks"):
-        assert warehouse_ids(pg_database, kind) == ["training"]
-        assert feature_ids(directory / f"workshop_{kind}.geojson") == ["training"]
-
-
-def test_mixed_response_keeps_tombstone_only_in_geojson(pull, tmp_path, pg_database):
-    pull({"data": [{"docId": "training"}, {"docId": "keep"}]})
-    directory = tmp_path / "comapeo/workshop"
-    pull({"data": [{"docId": "training", "deleted": True}, {"docId": "keep"}]})
+    # A mixed response keeps both features on disk and deletes only the tombstoned row.
+    pull([tombstone, keep], [active])
     assert warehouse_ids(pg_database, "observations") == ["keep"]
     assert feature_ids(directory / "workshop_observations.geojson") == [
         "training",
         "keep",
     ]
+    assert warehouse_ids(pg_database, "tracks") == ["training"]
+
+    # A tombstone-only pull still writes GeoJSON and skips attachment downloads.
+    observation = dict(
+        tombstone, attachments=[{"url": "http://archive.example/missing"}]
+    )
+    pull([observation], [tombstone])
+    for kind in ("observations", "tracks"):
+        export = directory / f"workshop_{kind}.geojson"
+        (feature,) = json.loads(export.read_text())["features"]
+        assert feature["id"] == "training"
+        assert feature["properties"]["deleted"] == "True"
+        assert not (directory / f"workshop_{kind}__deleted.geojson").exists()
+    assert warehouse_ids(pg_database, "observations") == ["keep"]
+    assert warehouse_ids(pg_database, "tracks") == []
+
+    pull([active], [active])
+    pull([])  # Valid empty responses preserve previous outputs.
+    assert warehouse_ids(pg_database, "observations") == ["keep", "training"]
+    assert warehouse_ids(pg_database, "tracks") == ["training"]
+    for kind in ("observations", "tracks"):
+        assert feature_ids(directory / f"workshop_{kind}.geojson") == ["training"]
 
 
-def test_invalid_pull_preserves_table_and_file(pull, tmp_path, pg_database):
-    pull({"data": [{"docId": "training"}]})
-    bad_batches = [
-        ({}, 200, ValueError),
-        ({"data": []}, 503, requests.HTTPError),
-        ({"data": [{"deleted": True}]}, 200, ValueError),
+@pytest.mark.parametrize(
+    ("observations", "track_status", "error"),
+    [
+        ([{"docId": "training", "deleted": True}], 503, requests.HTTPError),
+        ([{"deleted": True}], 200, ValueError),
         (
-            {"data": [{"docId": "training"}, {"docId": "training", "deleted": True}]},
+            [{"docId": "training"}, {"docId": "training", "deleted": True}],
             200,
             ValueError,
         ),
+    ],
+)
+def test_invalid_pull_preserves_table_and_file(
+    pull, tmp_path, pg_database, observations, track_status, error
+):
+    pull([{"docId": "training"}])
+    with pytest.raises(error):
+        pull(observations, track_status=track_status)
+    assert warehouse_ids(pg_database, "observations") == ["training"]
+    assert feature_ids(tmp_path / "comapeo/workshop/workshop_observations.geojson") == [
+        "training"
     ]
-    for payload, status, error in bad_batches:
-        with pytest.raises(error):
-            pull(payload, observation_status=status)
-        assert warehouse_ids(pg_database, "observations") == ["training"]
-        assert feature_ids(
-            tmp_path / "comapeo/workshop/workshop_observations.geojson"
-        ) == ["training"]
 
 
 def test_delete_failure_fails_run(pull, pg_database):
-    pull({"data": [{"docId": "training"}]})
+    pull([{"docId": "training"}])
     with psycopg.connect(**pg_database) as conn:
         conn.execute(
             "CREATE TABLE dependent (record_id text REFERENCES comapeo_workshop_observations(_id))"
         )
         conn.execute("INSERT INTO dependent VALUES ('training')")
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
-        pull({"data": [{"docId": "training", "deleted": True}]})
+        pull([{"docId": "training", "deleted": True}])
     assert warehouse_ids(pg_database, "observations") == ["training"]

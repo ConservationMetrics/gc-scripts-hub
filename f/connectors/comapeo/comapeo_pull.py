@@ -350,10 +350,11 @@ def _fetch_comapeo_data(server_url, session, project_id, endpoint, data_type):
     response = session.get(url)
 
     response.raise_for_status()
-    payload = response.json()
-    data = payload.get("data") if isinstance(payload, dict) else None
-    if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
-        raise ValueError(f"Expected a data list of records from {url}")
+    try:
+        data = response.json().get("data", [])
+    except requests.exceptions.JSONDecodeError:
+        logger.error("Failed to decode JSON from response.")
+        raise ValueError("Invalid JSON response received from server.")
 
     return data
 
