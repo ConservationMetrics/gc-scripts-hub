@@ -87,7 +87,14 @@ def _serialize_csv_cell(value):
     return value
 
 
-def save_data_to_file(data, filename: str, storage_path: str, file_type: str = "json"):
+def save_data_to_file(
+    data,
+    filename: str,
+    storage_path: str,
+    file_type: str = "json",
+    *,
+    allow_empty_geojson: bool = False,
+):
     """
     Saves the provided data to a file in the specified format and storage path.
 
@@ -103,13 +110,17 @@ def save_data_to_file(data, filename: str, storage_path: str, file_type: str = "
         The directory path where the file will be saved.
     file_type : str
         The format to save the file as: "json", "geojson", or "csv".
+    allow_empty_geojson : bool
+        Whether to write a GeoJSON collection with an empty features list.
     """
     storage_path = Path(storage_path)
     storage_path.mkdir(parents=True, exist_ok=True)
 
     if not data or (
-        # Extra check for geojson files to avoid saving empty files
-        file_type in {"geojson"} and isinstance(data, dict) and not data.get("features")
+        file_type == "geojson"
+        and isinstance(data, dict)
+        and not data.get("features")
+        and not (allow_empty_geojson and data.get("features") == [])
     ):
         logger.warning(f"No data to save for file: {filename}.{file_type}")
         return

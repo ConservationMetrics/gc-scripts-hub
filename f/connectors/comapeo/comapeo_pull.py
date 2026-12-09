@@ -94,18 +94,18 @@ def main(
         stem = f"{project_name}_{data_type}"
         table_name = f"{db_table_prefix}_{stem}"
         storage_path = Path(attachment_root) / db_table_prefix / project_name
-        # Keep tombstones in the written GeoJSON. Filter them only for the warehouse.
-        save_data_to_file(
-            {"type": "FeatureCollection", "features": features},
-            stem,
-            storage_path,
-            file_type="geojson",
-        )
-
-        writer = StructuredDBWriter(conninfo(db), table_name)
         active_features = [
             feature for feature in features if feature["id"] not in deleted_ids
         ]
+        save_data_to_file(
+            {"type": "FeatureCollection", "features": active_features},
+            stem,
+            storage_path,
+            file_type="geojson",
+            allow_empty_geojson=bool(deleted_ids),
+        )
+
+        writer = StructuredDBWriter(conninfo(db), table_name)
         if active_features:
             writer.handle_output(transform_geojson_features(active_features))
         if deleted_ids:

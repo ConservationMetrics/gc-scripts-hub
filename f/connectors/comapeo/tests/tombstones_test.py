@@ -66,25 +66,23 @@ def test_deletion_restore_and_replay(pull, tmp_path, pg_database):
     assert warehouse_ids(pg_database, "observations") == ["keep", "training"]
     assert warehouse_ids(pg_database, "tracks") == ["training"]
 
-    # A mixed response keeps both features on disk and deletes only the tombstoned row.
+    # A mixed response keeps only the active feature in both outputs.
     pull([tombstone, keep], [active])
     assert warehouse_ids(pg_database, "observations") == ["keep"]
-    assert feature_ids(directory / "workshop_observations.geojson") == [
-        "training",
-        "keep",
-    ]
+    assert feature_ids(directory / "workshop_observations.geojson") == ["keep"]
     assert warehouse_ids(pg_database, "tracks") == ["training"]
 
-    # A tombstone-only pull still writes GeoJSON and skips attachment downloads.
+    # A tombstone-only pull replaces the GeoJSON with an empty collection.
     observation = dict(
         tombstone, attachments=[{"url": "http://archive.example/missing"}]
     )
     pull([observation], [tombstone])
     for kind in ("observations", "tracks"):
         export = directory / f"workshop_{kind}.geojson"
-        (feature,) = json.loads(export.read_text())["features"]
-        assert feature["id"] == "training"
-        assert feature["properties"]["deleted"] == "True"
+        assert json.loads(export.read_text()) == {
+            "type": "FeatureCollection",
+            "features": [],
+        }
         assert not (directory / f"workshop_{kind}__deleted.geojson").exists()
     assert warehouse_ids(pg_database, "observations") == ["keep"]
     assert warehouse_ids(pg_database, "tracks") == []
