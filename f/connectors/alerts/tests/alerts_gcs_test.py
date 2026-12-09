@@ -16,6 +16,7 @@ from f.common_logic.db_operations import USE_EXISTING_DATASET
 from f.connectors.alerts.alerts_gcs import (
     _choose_latest_alerts_statistics,
     _generate_alerts_statistics_from_data,
+    _lookup_alert_type,
     _main,
     main,
     prepare_alerts_data,
@@ -110,6 +111,46 @@ def test_metadata_id_legacy_rows_unchanged_by_tier():
         else:
             # Legacy rows keep their original _id
             assert new_id == legacy_id
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("001", "gold_mining"),
+        ("002", "roads"),
+        ("003", "logs"),
+        (" 001 ", "gold_mining"),
+        ("999", "999"),  # unknown codes pass through unchanged
+        ("illegal_fishing", "illegal_fishing"),  # names pass through unchanged
+        (None, None),
+    ],
+)
+def test_lookup_alert_type(value, expected):
+    assert _lookup_alert_type(value) == expected
+
+
+def test_prepare_alerts_data_maps_alert_type_codes(tmp_path):
+    file_path = Path(assets_directory, "alert_type_codes.geojson")
+    prepared, statistics = prepare_alerts_data(
+        local_directory=tmp_path,
+        geojson_files=[str(file_path)],
+        alerts_provider="test_provider",
+    )
+
+    alert_types = {row["alert_id"][-2:]: row["alert_type"] for row in prepared}
+    assert alert_types == {
+        "a1": "gold_mining",
+        "a2": "roads",
+        "a3": "logs",
+        "a4": "999",
+        "a5": "illegal_fishing",
+        "a6": None,
+    }
+
+    # Statistics use the mapped names
+    assert statistics["description_alerts"] == (
+        "999, gold mining, illegal fishing, logs, roads"
+    )
 
 
 def test_alert_id_generation(tmp_path):

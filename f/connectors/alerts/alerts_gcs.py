@@ -739,6 +739,24 @@ def _parse_tier_validation(value):
     return None
 
 
+# Provider alert_type codes and their human-readable names
+ALERT_TYPE_LOOKUP = {
+    "001": "gold_mining",
+    "002": "roads",
+    "003": "logs",
+}
+
+
+def _lookup_alert_type(value):
+    """
+    Replace a provider alert_type code (e.g. "001") with its name (e.g. "gold_mining").
+    Values not in ALERT_TYPE_LOOKUP (including None) are returned unchanged.
+    """
+    if value is None:
+        return None
+    return ALERT_TYPE_LOOKUP.get(str(value).strip(), value)
+
+
 def prepare_alerts_data(local_directory, geojson_files, alerts_provider):
     """
     Prepare alerts data by reading GeoJSON files from a local directory.
@@ -797,7 +815,7 @@ def prepare_alerts_data(local_directory, geojson_files, alerts_provider):
                 {
                     "_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, alert_id)),
                     "alert_id": alert_id,
-                    "alert_type": props.get("alert_type"),
+                    "alert_type": _lookup_alert_type(props.get("alert_type")),
                     "area_alert_ha": props.get("area_alert_ha"),
                     "basin_id": props.get("basin_id"),
                     "confidence": props.get("confidence"),
