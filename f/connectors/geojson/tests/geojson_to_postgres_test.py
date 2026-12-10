@@ -86,7 +86,7 @@ def test_transform_geojson_data_with_missing_ids():
                 "type": "Feature",
                 "id": "existing_id",
                 "geometry": {"type": "Point", "coordinates": [3.0, 4.0]},
-                "properties": {"name": "Point with ID"},
+                "properties": {"name": "Point with ID", "deleted": True},
             },
         ],
     }
@@ -110,6 +110,7 @@ def test_transform_geojson_data_with_missing_ids():
             f for f in transformed_data if f["_id"] == "existing_id"
         )
         assert existing_id_feature["name"] == "Point with ID"
+        assert existing_id_feature["deleted"] is True
 
         # Check that auto-generated ID is a valid UUID string
         auto_generated_feature = next(

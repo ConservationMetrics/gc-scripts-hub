@@ -12,13 +12,13 @@ from typing import TypedDict
 
 import requests
 
-from f.common_logic.db_operations import postgresql
+from f.common_logic.db_operations import StructuredDBWriter, conninfo, postgresql
 from f.common_logic.file_operations import save_data_to_file
 from f.common_logic.identifier_utils import (
     normalize_and_snakecase_keys,
     normalize_identifier,
 )
-from f.connectors.geojson.geojson_to_postgres import main as save_geojson_to_postgres
+from f.connectors.geojson.geojson_to_postgres import transform_geojson_features
 
 
 class comapeo_server(TypedDict):
@@ -85,37 +85,31 @@ def main(
         f"Downloaded CoMapeo data for {len(comapeo_projects_geojson)} project data types. Saving data..."
     )
 
-    for (project_name, data_type), geojson in comapeo_projects_geojson.items():
+    for (project_name, data_type), (
+        features,
+        deleted_ids,
+    ) in comapeo_projects_geojson.items():
+        if not features:
+            continue
+        stem = f"{project_name}_{data_type}"
+        table_name = f"{db_table_prefix}_{stem}"
         storage_path = Path(attachment_root) / db_table_prefix / project_name
-        table_suffix = f"_{data_type}"
-        rel_geojson_path = (
-            Path(db_table_prefix)
-            / project_name
-            / f"{project_name}{table_suffix}.geojson"
+        active_features = [
+            feature for feature in features if feature["id"] not in deleted_ids
+        ]
+        save_data_to_file(
+            {"type": "FeatureCollection", "features": active_features},
+            stem,
+            storage_path,
+            file_type="geojson",
+            allow_empty_geojson=bool(deleted_ids),
         )
 
-        if geojson.get("features"):
-            logger.info(
-                f"Saving {data_type} for project {project_name}...",
-            )
-            save_data_to_file(
-                geojson,
-                f"{project_name}{table_suffix}",
-                storage_path,
-                file_type="geojson",
-            )
-
-            save_geojson_to_postgres(
-                db,
-                db_table_prefix + "_" + project_name + table_suffix,
-                rel_geojson_path,
-                attachment_root,
-                False,
-            )  # Do not delete the file after saving to Postgres
-        else:
-            logger.info(
-                f"No {data_type} features found in project {project_name}. Nothing to save."
-            )
+        writer = StructuredDBWriter(conninfo(db), table_name)
+        if active_features:
+            writer.handle_output(transform_geojson_features(active_features))
+        if deleted_ids:
+            writer.delete_by_ids(list(deleted_ids))
 
     if stats["attachment_failed"] > 0:
         error_msg = (
@@ -355,11 +349,11 @@ def _fetch_comapeo_data(server_url, session, project_id, endpoint, data_type):
     logger.info(f"Fetching {data_type} for project (ID: {project_id})...")
     response = session.get(url)
 
+    response.raise_for_status()
     try:
         data = response.json().get("data", [])
     except requests.exceptions.JSONDecodeError:
         logger.error("Failed to decode JSON from response.")
-        logger.info("Response received: ", response.text)
         raise ValueError("Invalid JSON response received from server.")
 
     return data
@@ -399,6 +393,8 @@ def download_project_observations(server_url, session, project_id, project_dir):
     failed_observations_info = {}
 
     for observation in observations:
+        if observation.get("deleted") is True:
+            continue
         if "attachments" in observation:
             filenames = []
             failed_urls = []
@@ -779,7 +775,8 @@ def transform_comapeo_observations(
 
         # Flatten tags into observation
         for key, value in observation.pop("tags", {}).items():
-            observation[key] = value
+            if key not in {"docId", "deleted"}:
+                observation[key] = value
 
         # Extract and flatten metadata fields
         metadata = observation.pop("metadata", {})
@@ -819,6 +816,8 @@ def transform_comapeo_observations(
         # Convert all keys (except docId) from camelCase to snake_case
         special_case_keys = {"docId"}
         observation = normalize_and_snakecase_keys(observation, special_case_keys)
+        # prevent user supplied _id from overriding warehouse row id
+        observation.pop("_id", None)
 
         # Add project-specific information
         _add_project_metadata(observation, project_name, project_id)
@@ -877,7 +876,8 @@ def transform_comapeo_tracks(
 
         # Flatten tags into track
         for key, value in track.pop("tags", {}).items():
-            track[key] = value
+            if key not in {"docId", "deleted"}:
+                track[key] = value
 
         # Extract locations and build coordinates and timestamps arrays
         locations = track.pop("locations", [])
@@ -897,6 +897,7 @@ def transform_comapeo_tracks(
         # Convert all keys (except docId) from camelCase to snake_case
         special_case_keys = {"docId"}
         track = normalize_and_snakecase_keys(track, special_case_keys)
+        track.pop("_id", None)  # Reserved for the feature ID by the warehouse importer.
 
         # Add project-specific information
         _add_project_metadata(track, project_name, project_id)
@@ -990,6 +991,27 @@ def save_missing_attachments_geojson(
     return len(failed_observations_info)
 
 
+def get_deleted_ids(records, stem):
+    """Read deletion flags and IDs before flattening any user tags."""
+    active_ids = set()
+    deleted_ids = set()
+    for record in records:
+        doc_id = record.get("docId")
+        if not isinstance(doc_id, str) or not doc_id.strip():
+            raise ValueError(f"{stem}: missing or invalid source docId")
+        if record.get("deleted") is True:
+            deleted_ids.add(doc_id)
+        else:
+            active_ids.add(doc_id)
+
+    if active_ids & deleted_ids:
+        raise ValueError(
+            f"{stem}: conflicting active and deleted records for the same docId"
+        )
+
+    return deleted_ids
+
+
 def download_and_transform_comapeo_data(
     server_url,
     session,
@@ -1018,7 +1040,7 @@ def download_and_transform_comapeo_data(
     tuple
         A tuple containing:
         - comapeo_data : dict
-            A dictionary where keys are tuples of (project_name, data_type) and values are GeoJSON FeatureCollections.
+            A dictionary where keys are tuples of (project_name, data_type) and values are (all GeoJSON features, deleted IDs).
             data_type is either "observations" or "tracks".
         - stats : Counter
             A Counter containing aggregated statistics across all projects:
@@ -1080,9 +1102,14 @@ def download_and_transform_comapeo_data(
             download_project_observations(server_url, session, project_id, project_dir)
         )
 
-        # Transform observations to GeoJSON features
-        observation_features = transform_comapeo_observations(
-            observations, project_name, project_id, preset_mapping
+        deleted_observation_ids = get_deleted_ids(
+            observations, f"{sanitized_project_name}_observations"
+        )
+        comapeo_data[(sanitized_project_name, "observations")] = (
+            transform_comapeo_observations(
+                observations, project_name, project_id, preset_mapping
+            ),
+            deleted_observation_ids,
         )
 
         # Save observations with failed attachments to a separate GeoJSON file
@@ -1095,25 +1122,14 @@ def download_and_transform_comapeo_data(
         )
         total_failed_observations_count += failed_count
 
-        # Store observations as a GeoJSON FeatureCollection
-        comapeo_data[(sanitized_project_name, "observations")] = {
-            "type": "FeatureCollection",
-            "features": observation_features,
-        }
-
-        # Download tracks for this project
         tracks = download_project_tracks(server_url, session, project_id)
-
-        # Transform tracks to GeoJSON features
-        track_features = transform_comapeo_tracks(
-            tracks, project_name, project_id, server_url, session
+        deleted_track_ids = get_deleted_ids(tracks, f"{sanitized_project_name}_tracks")
+        comapeo_data[(sanitized_project_name, "tracks")] = (
+            transform_comapeo_tracks(
+                tracks, project_name, project_id, server_url, session
+            ),
+            deleted_track_ids,
         )
-
-        # Store tracks as a GeoJSON FeatureCollection
-        comapeo_data[(sanitized_project_name, "tracks")] = {
-            "type": "FeatureCollection",
-            "features": track_features,
-        }
 
         # Aggregate statistics
         per_project_stats[project_name] = {
