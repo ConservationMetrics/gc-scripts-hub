@@ -16,6 +16,7 @@ from f.common_logic.db_operations import USE_EXISTING_DATASET
 from f.connectors.alerts.alerts_gcs import (
     _choose_latest_alerts_statistics,
     _generate_alerts_statistics_from_data,
+    _lookup_alert_type,
     _main,
     main,
     prepare_alerts_data,
@@ -29,7 +30,7 @@ assets_directory = "f/connectors/alerts/tests/assets/"
 
 
 def test_prepare_alerts_metadata():
-    alerts_history_csv = Path(assets_directory, "alerts_history.csv")
+    alerts_history_csv = Path(assets_directory, "alerts_tier_history.csv")
     alerts_metadata = pd.read_csv(alerts_history_csv).to_csv(index=False)
 
     prepared_alerts_metadata, alert_statistics = prepare_alerts_metadata(
@@ -39,14 +40,15 @@ def test_prepare_alerts_metadata():
         max_months_lookback=None,
     )
 
-    # Check that alerts statistics is the latest month and year in the CSV
+    # Check that alerts statistics is the latest month and year in the CSV,
+    # ignoring the later tier 3 rows (03/2024 and 04/2024)
     assert alert_statistics["date"] == "2/2024"
     assert alert_statistics["total_alerts"] == "1"
     assert alert_statistics["description_alerts"] == "ghostly barrow noises"
 
 
 def test_metadata_id_stability():
-    alerts_history_csv = Path(assets_directory, "alerts_history.csv")
+    alerts_history_csv = Path(assets_directory, "alerts_tier_history.csv")
     alerts_metadata = pd.read_csv(alerts_history_csv).to_csv(index=False)
 
     first, _ = prepare_alerts_metadata(
@@ -68,6 +70,87 @@ def test_metadata_id_stability():
 
     assert first_ids == second_ids
     assert len(set(first_ids)) == len(first_ids)  # No duplicates
+
+
+def test_metadata_id_legacy_rows_unchanged_by_tier():
+    """Rows imported before `tier` existed (confidence only) must keep the same
+    _id, so re-syncing does not duplicate them in the metadata table."""
+    alerts_history_csv = Path(assets_directory, "alerts_tier_history.csv")
+    df = pd.read_csv(alerts_history_csv)
+    df = df.loc[df["territory_id"] == 100]
+    # Tier 3 rows are excluded from the prepared metadata
+    df = df.loc[~df["tier"].astype(str).str.startswith("3")]
+
+    prepared, _ = prepare_alerts_metadata(
+        alerts_metadata=df.to_csv(index=False),
+        territory_id=100,
+        alerts_provider="test_provider",
+        max_months_lookback=None,
+    )
+    ids = [int(row["_id"]) for row in prepared]
+
+    # _id as computed before `tier` was added to the hash
+    legacy_columns = [
+        "territory_id",
+        "month",
+        "year",
+        "description_alerts",
+        "confidence",
+    ]
+    legacy_ids = pd.util.hash_pandas_object(
+        df[legacy_columns].sort_index(axis=1), index=False
+    ).tolist()
+
+    has_tier = df["tier"].notna().tolist()
+    assert any(has_tier) and not all(has_tier), "Fixture needs both row kinds"
+
+    for new_id, legacy_id, row_has_tier in zip(ids, legacy_ids, has_tier):
+        if row_has_tier:
+            # Tier rows include `tier` in the hash
+            assert new_id != legacy_id
+        else:
+            # Legacy rows keep their original _id
+            assert new_id == legacy_id
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("001", "gold_mining"),
+        ("002", "roads"),
+        ("003", "logs"),
+        (" 001 ", "gold_mining"),
+        ("999", "999"),  # unknown codes pass through unchanged
+        ("illegal_fishing", "illegal_fishing"),  # names pass through unchanged
+        (None, None),
+    ],
+)
+def test_lookup_alert_type(value, expected):
+    assert _lookup_alert_type(value) == expected
+
+
+def test_prepare_alerts_data_maps_alert_type_codes(tmp_path):
+    file_path = Path(assets_directory, "alert_type_codes.geojson")
+    prepared, statistics = prepare_alerts_data(
+        local_directory=tmp_path,
+        geojson_files=[str(file_path)],
+        alerts_provider="test_provider",
+    )
+
+    alert_types = {row["alert_id"][-2:]: row["alert_type"] for row in prepared}
+    assert alert_types == {
+        "a1": "gold_mining",
+        "a2": "roads",
+        "a3": "logs",
+        "a4": "999",
+        "a5": "illegal_fishing",
+        "a6": None,
+    }
+
+    # Statistics use the mapped names
+    assert statistics["description_alerts"] == (
+        "999, gold mining, illegal fishing, logs, roads"
+    )
 
 
 def test_alert_id_generation(tmp_path):
@@ -165,8 +248,10 @@ def mock_alerts_storage_client(gcs_emulator_client):
 
     # Upload test files to the emulator
     alerts_filenames = [
-        "alerts_history.csv",
+        "alerts_tier_history.csv",
         "100/vector/2023/09/alert_202309900112345671.geojson",
+        "100/vector/2023/09/100_tier3_2023_09.geojson",
+        "100/raster/2023/09/S2_T0_tier3_2023_09.tif",
         "100/raster/2023/09/S1_T0_202309900112345671.tif",
         "100/raster/2023/09/S1_T1_202309900112345671.tif",
         "100/raster/2023/09/S2_T0_202309900112345671.tif",
@@ -199,6 +284,21 @@ def test_script_e2e(pg_database, mock_alerts_storage_client, tmp_path):
             cursor.execute("SELECT COUNT(*) FROM fake_alerts")
             assert cursor.fetchone()[0] == 1  # Length of assets/alerts.geojson
 
+            # Tier 3 alerts are not written to the DB
+            cursor.execute(
+                "SELECT COUNT(*) FROM fake_alerts WHERE alert_id LIKE '%TIER3%'"
+            )
+            assert cursor.fetchone()[0] == 0
+
+    # ...but the tier 3 GeoJSON is still downloaded, into the month directory
+    assert (asset_storage / "100/2023/09/100_tier3_2023_09.geojson").exists()
+    # Tier 3 images are not downloaded at all
+    assert not list(asset_storage.rglob("*tier3*.tif"))
+    assert not list(asset_storage.rglob("*tier3*.jpg"))
+
+    with psycopg.connect(autocommit=True, **pg_database) as conn:
+        with conn.cursor() as cursor:
+
             # Check that the _id field is a valid UUID
             cursor.execute("SELECT _id FROM fake_alerts")
             _id = cursor.fetchone()[0]
@@ -225,7 +325,6 @@ def test_script_e2e(pg_database, mock_alerts_storage_client, tmp_path):
                 "date_end_t1",
                 "date_start_t0",
                 "date_start_t1",
-                "grid",
                 "label",
                 "month_detec",
                 "sat_detect_prefix",
@@ -251,7 +350,7 @@ def test_script_e2e(pg_database, mock_alerts_storage_client, tmp_path):
             ids = [row[0] for row in cursor.fetchall()]
             assert len(ids) == len(set(ids)), "Duplicate _id values found in metadata"
 
-            # Count of unique rows in alerts_history.csv based on UUID
+            # Count of unique rows in alerts_tier_history.csv based on UUID
             cursor.execute("SELECT COUNT(*) FROM fake_alerts__metadata")
             assert cursor.fetchone()[0] == 8
 
@@ -264,7 +363,7 @@ def test_script_e2e(pg_database, mock_alerts_storage_client, tmp_path):
                 "description_alerts",
                 "month",
                 "territory_id",
-                "tier_validation",
+                "tier",
                 "total_alerts",
                 "type_alert",
                 "year",
@@ -296,19 +395,25 @@ def test_script_e2e(pg_database, mock_alerts_storage_client, tmp_path):
 
             # Check that the confidence field is NULL if it is not defined in the CSV
             cursor.execute(
-                "SELECT confidence, tier_validation FROM fake_alerts__metadata WHERE year = 2022 AND month = 12"
-            )  # This row has neither confidence nor tier_validation
+                "SELECT confidence, tier FROM fake_alerts__metadata WHERE year = 2022 AND month = 12"
+            )  # This row has neither confidence nor tier
             assert cursor.fetchone() == (None, None)
 
-            # November 2023 uses tier_validation and omits the deprecated confidence field
+            # November 2023 uses tier and omits the deprecated confidence field
             cursor.execute(
-                "SELECT confidence, tier_validation FROM fake_alerts__metadata WHERE year = 2023 AND month = 11"
+                "SELECT confidence, tier FROM fake_alerts__metadata WHERE year = 2023 AND month = 11"
             )
-            assert cursor.fetchone() == (None, 3.0)
+            assert cursor.fetchone() == (None, 2.0)
+
+            # Tier 3 rows (3, 3A, 3B) are excluded from the metadata table
+            cursor.execute(
+                "SELECT COUNT(*) FROM fake_alerts__metadata WHERE year = 2024 AND month IN (3, 4)"
+            )
+            assert cursor.fetchone()[0] == 0
 
             # Confidence rows do not pick up a tier
             cursor.execute(
-                "SELECT tier_validation FROM fake_alerts__metadata WHERE year = 2024 AND month = 1 AND confidence = 1"
+                "SELECT tier FROM fake_alerts__metadata WHERE year = 2024 AND month = 1 AND confidence = 1"
             )
             assert cursor.fetchone()[0] is None
 
@@ -347,7 +452,7 @@ def test_script_e2e(pg_database, mock_alerts_storage_client, tmp_path):
         ).exists()
 
     # Alerts metadata is not saved to disk
-    assert not (asset_storage / "alerts_history.csv").exists()
+    assert not (asset_storage / "alerts_tier_history.csv").exists()
 
     # Check that the alerts metadata is returned by the script. The unit test for prepare_alerts_metadata()
     # checks the correctness of the metadata, so here we just check that it is not None
@@ -458,7 +563,7 @@ def mock_alerts_storage_client_metadata_only(gcs_emulator_client):
 
     # Upload only metadata file - no files for territory 100
     alerts_filenames = [
-        "alerts_history.csv",
+        "alerts_tier_history.csv",
     ]
     for filename in alerts_filenames:
         source_path = Path(assets_directory) / Path(filename).name
@@ -474,7 +579,7 @@ def test_metadata_only_scenario(
     asset_storage = tmp_path / "datalake"
 
     # This should not raise an assertion error even though no files exist for territory 100
-    # because metadata exists for territory 100 in alerts_history.csv
+    # because metadata exists for territory 100 in alerts_tier_history.csv
     alerts_metadata = _main(
         storage_client=mock_alerts_storage_client_metadata_only,
         alerts_bucket=MOCK_BUCKET_NAME,
@@ -512,7 +617,7 @@ def test_no_files_no_metadata_scenario(
     asset_storage = tmp_path / "datalake"
 
     # This should raise an assertion error because no files exist for territory 999
-    # and no metadata exists for territory 999 in alerts_history.csv
+    # and no metadata exists for territory 999 in alerts_tier_history.csv
     with pytest.raises(
         AssertionError,
         match="No files found to download.*and no metadata found for territory_id 999",
@@ -593,7 +698,8 @@ def test_max_months_lookback_metadata_filtering(mock_datetime):
             "year": [2023, 2025, 2025],
             "total_alerts": [10, 20, 30],
             "description_alerts": ["old_alert", "recent_alert_1", "recent_alert_2"],
-            "confidence": [1.0, 1.0, 0.5],
+            "confidence": [1.0, 1.0, None],
+            "tier": [None, None, 2],
         }
     )
     alerts_metadata = test_df.to_csv(index=False)

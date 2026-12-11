@@ -43,6 +43,8 @@ logger = logging.getLogger(__name__)
 # Leaves room for the `{name}__metadata` table.
 _MAX_DATASET_NAME_LENGTH = 53
 
+ALERTS_METADATA_FILENAME = "alerts_tier_history.csv"
+
 
 def existing_db_table_name(db: postgresql | None = None, **_):
     """Windmill dynamic select. Defined here so the `db` resource is resolved."""
@@ -178,14 +180,12 @@ def _main(
     -------
     None
     """
-    alerts_metadata_filename = "alerts_history.csv"
-
     geojson_files, tiff_files, alerts_metadata = sync_gcs_to_local(
         destination_path,
         storage_client,
         alerts_bucket,
         territory_id,
-        alerts_metadata_filename,
+        ALERTS_METADATA_FILENAME,
         max_months_lookback,
     )
 
@@ -264,6 +264,10 @@ def _get_rel_filepath(local_file_path, territory_id):
     year = path_parts[-3]
     month = path_parts[-2]
     filename = path_parts[-1]
+    # Tier 3 files (e.g. <territory>_tier3_YYYY_MM.geojson) cover the whole month,
+    # so they sit directly in the month directory alongside the alert directories
+    if "tier3" in filename.lower():
+        return str(Path(str(territory_id), year, month))
     alert_id = filename.split(".")[0].split("_")[-1]
     filepath = Path(str(territory_id), year, month, alert_id)
     if filename.lower().endswith((".tif", ".tiff", ".jpg", ".jpeg")):
@@ -331,11 +335,16 @@ def sync_gcs_to_local(
     prefix = f"{territory_id}/"
     files_to_download = set(blob.name for blob in bucket.list_blobs(prefix=prefix))
 
-    # Filter files to download only geojson and tiff files
+    # Filter files to download only geojson and tiff files.
+    # Tier 3 GeoJSONs are downloaded (but not processed); tier 3 images are skipped.
     files_to_download = {
         blob_name
         for blob_name in files_to_download
-        if blob_name.lower().endswith((".geojson", ".tif", ".tiff"))
+        if blob_name.lower().endswith(".geojson")
+        or (
+            blob_name.lower().endswith((".tif", ".tiff"))
+            and "tier3" not in blob_name.lower()
+        )
     }
 
     # Filter by date if cutoff_date is specified
@@ -416,6 +425,10 @@ def sync_gcs_to_local(
 
         file_path_str = str(local_file_full_path)
         if file_path_str.endswith(".geojson"):
+            # Tier 3 (preliminary) alerts are downloaded but not written to the DB
+            if "tier3" in filename.lower():
+                logger.info(f"Skipping processing of tier 3 alerts file: {filename}")
+                continue
             geojson_files.add(file_path_str)
         elif file_path_str.endswith((".tif", ".tiff")):
             tiff_files.add(file_path_str)
@@ -515,8 +528,8 @@ def prepare_alerts_metadata(
       with confidence level 0 in March may have a new alert with confidence level
       1 in April, but the March data remains unchanged to preserve a record
       of the alert's original confidence level. NOTE: confidence is deprecated.
-    - tier_validation: The tier of validation for the alert. See README.md for
-      more information.
+    - tier: The tier of validation for the alert. Replaces confidence; each
+      row has one or the other. See README.md for more information.
     """
     # c.f. https://pandas.pydata.org/pandas-docs/stable/user_guide/indexing.html#returning-a-view-versus-a-copy
     pd.options.mode.copy_on_write = True
@@ -524,6 +537,12 @@ def prepare_alerts_metadata(
     # Convert CSV bytes to DataFrame and filter based on territory_id
     df = pd.read_csv(StringIO(alerts_metadata))
     filtered_df = df.loc[df["territory_id"] == territory_id]
+
+    # Exclude tier 3 (preliminary) alerts, including 3A/3B, from the metadata
+    # and statistics, then store the remaining tiers as numbers
+    is_tier3 = filtered_df["tier"].astype(str).str.strip().str.startswith("3")
+    filtered_df = filtered_df.loc[~is_tier3]
+    filtered_df["tier"] = pd.to_numeric(filtered_df["tier"], errors="coerce")
 
     # Filter by date if max_months_lookback is specified
     cutoff_date = calculate_cutoff_date(max_months_lookback)
@@ -543,12 +562,24 @@ def prepare_alerts_metadata(
 
     # Hash each row into a unique UUID; this will be used as the primary key for the metadata table
     # The hash is based on the most important columns for the metadata table, so that changes in other columns do not affect the hash
+    # Legacy (confidence-only) rows are hashed without `tier` so their _id stays
+    # the same as before `tier` was introduced; only rows with a tier include it.
+    hash_columns = [
+        "territory_id",
+        "month",
+        "year",
+        "description_alerts",
+        "confidence",
+    ]
+    has_tier = filtered_df["tier"].notna()
     filtered_df["_id"] = pd.util.hash_pandas_object(
-        filtered_df[
-            ["territory_id", "month", "year", "description_alerts", "confidence"]
-        ].sort_index(axis=1),
-        index=False,
+        filtered_df[hash_columns].sort_index(axis=1), index=False
     )
+    if has_tier.any():
+        filtered_df.loc[has_tier, "_id"] = pd.util.hash_pandas_object(
+            filtered_df.loc[has_tier, hash_columns + ["tier"]].sort_index(axis=1),
+            index=False,
+        )
 
     filtered_df["data_source"] = alerts_provider
 
@@ -708,6 +739,24 @@ def _parse_tier_validation(value):
     return None
 
 
+# Provider alert_type codes and their human-readable names
+ALERT_TYPE_LOOKUP = {
+    "001": "gold_mining",
+    "002": "roads",
+    "003": "logs",
+}
+
+
+def _lookup_alert_type(value):
+    """
+    Replace a provider alert_type code (e.g. "001") with its name (e.g. "gold_mining").
+    Values not in ALERT_TYPE_LOOKUP (including None) are returned unchanged.
+    """
+    if value is None:
+        return None
+    return ALERT_TYPE_LOOKUP.get(str(value).strip(), value)
+
+
 def prepare_alerts_data(local_directory, geojson_files, alerts_provider):
     """
     Prepare alerts data by reading GeoJSON files from a local directory.
@@ -766,7 +815,7 @@ def prepare_alerts_data(local_directory, geojson_files, alerts_provider):
                 {
                     "_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, alert_id)),
                     "alert_id": alert_id,
-                    "alert_type": props.get("alert_type"),
+                    "alert_type": _lookup_alert_type(props.get("alert_type")),
                     "area_alert_ha": props.get("area_alert_ha"),
                     "basin_id": props.get("basin_id"),
                     "confidence": props.get("confidence"),
@@ -776,7 +825,6 @@ def prepare_alerts_data(local_directory, geojson_files, alerts_provider):
                     "date_start_t0": props.get("date_start_t0"),
                     "date_start_t1": props.get("date_start_t1"),
                     "day_detec": props.get("day_detec"),
-                    "grid": props.get("grid"),
                     "label": props.get("label"),
                     "length_alert_km": props.get("length_alert_km"),
                     "month_detec": props.get("month_detec"),
@@ -821,7 +869,6 @@ def create_alerts_table(cursor, table_name):
             date_start_t0 text,
             date_start_t1 text,
             day_detec text,
-            grid bigint,
             label bigint,
             length_alert_km double precision,  -- only present for linestring
             month_detec text,
@@ -852,7 +899,7 @@ def create_metadata_table(cursor, table_name):
             description_alerts text,
             month smallint,
             territory_id bigint,
-            tier_validation real,
+            tier real,
             total_alerts bigint,
             type_alert smallint,
             year smallint,
