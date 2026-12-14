@@ -108,8 +108,7 @@ def main(
         writer = StructuredDBWriter(conninfo(db), table_name)
         if active_features:
             writer.handle_output(transform_geojson_features(active_features))
-        if deleted_ids:
-            writer.delete_by_ids(list(deleted_ids))
+        writer.delete_by_ids(list(deleted_ids))
 
     if stats["attachment_failed"] > 0:
         error_msg = (
