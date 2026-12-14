@@ -46,7 +46,16 @@ def feature_ids(path):
     return [feature["id"] for feature in json.loads(path.read_text())["features"]]
 
 
-def test_deletion_restore_and_replay(pull, tmp_path, pg_database):
+def deleted_counts(caplog):
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith("Total rows deleted")
+    ]
+
+
+def test_deletion_restore_and_replay(pull, tmp_path, pg_database, caplog):
+    caplog.set_level("INFO")
     directory = tmp_path / "comapeo/workshop"
     # User tags colliding with reserved fields must never change the source identity.
     active = {
@@ -67,7 +76,13 @@ def test_deletion_restore_and_replay(pull, tmp_path, pg_database):
     assert warehouse_ids(pg_database, "tracks") == ["training"]
 
     # A mixed response keeps only the active feature in both outputs.
+    caplog.clear()
     pull([tombstone, keep], [active])
+    # Only rows previously in the warehouse count as deleted.
+    assert deleted_counts(caplog) == [
+        "Total rows deleted: 1",  # observations
+        "Total rows deleted: 0",  # tracks
+    ]
     assert warehouse_ids(pg_database, "observations") == ["keep"]
     assert feature_ids(directory / "workshop_observations.geojson") == ["keep"]
     assert warehouse_ids(pg_database, "tracks") == ["training"]

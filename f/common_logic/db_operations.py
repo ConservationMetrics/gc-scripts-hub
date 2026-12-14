@@ -599,19 +599,25 @@ class StructuredDBWriter:
         """
         return connect(self.db_connection_string, autocommit=True)
 
-    def delete_by_ids(self, record_ids: list[str]):
-        """Delete the specified IDs from this dataset if the table exists."""
-        if not record_ids:
-            return
-        table = sql.Identifier(self.table_name)
-        with self._get_conn() as pgconn, pgconn.cursor() as cursor:
-            cursor.execute("SELECT to_regclass(%s)", (table.as_string(pgconn),))
-            if cursor.fetchone()[0] is None:
-                return
-            cursor.execute(
-                sql.SQL("DELETE FROM {} WHERE _id = ANY(%s)").format(table),
-                (record_ids,),
-            )
+    def delete_by_ids(self, record_ids: list[str]) -> int:
+        """Delete the specified IDs from this dataset if the table exists.
+
+        Returns the number of rows actually removed, i.e. IDs that were
+        previously written to the table. IDs not present are not counted.
+        """
+        deleted_count = 0
+        if record_ids:
+            table = sql.Identifier(self.table_name)
+            with self._get_conn() as pgconn, pgconn.cursor() as cursor:
+                cursor.execute("SELECT to_regclass(%s)", (table.as_string(pgconn),))
+                if cursor.fetchone()[0] is not None:
+                    cursor.execute(
+                        sql.SQL("DELETE FROM {} WHERE _id = ANY(%s)").format(table),
+                        (record_ids,),
+                    )
+                    deleted_count = cursor.rowcount
+        logger.info(f"Total rows deleted: {deleted_count}")
+        return deleted_count
 
     def _inspect_schema(self, pgconn, table_name):
         """Fetches the column names of the given table."""
