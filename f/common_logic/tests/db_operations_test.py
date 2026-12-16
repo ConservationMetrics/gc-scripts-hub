@@ -410,6 +410,24 @@ def test_summarize_new_columns(mock_db_dict):
     assert new_columns == 3  # age, city, country
 
 
+def test_handle_output_reports_inserted_ids(mock_db_dict):
+    writer = StructuredDBWriter(
+        db_connection_string=conninfo(db=mock_db_dict), table_name="test_dataset"
+    )
+    writer.handle_output([{"_id": "1", "name": "Alice"}, {"_id": "2", "name": "Bob"}])
+    assert writer.inserted_ids == ["1", "2"]
+
+    # Updated and unchanged rows are not reported; the list covers only the latest call.
+    writer.handle_output(
+        [
+            {"_id": "1", "name": "Alicia"},
+            {"_id": "2", "name": "Bob"},
+            {"_id": "3", "name": "Charlie"},
+        ]
+    )
+    assert writer.inserted_ids == ["3"]
+
+
 def test_summarize_mixed_scenario(mock_db_dict):
     """Test mixed scenario with new rows, updates, and new columns"""
     writer = StructuredDBWriter(db_connection_string=conninfo(db=mock_db_dict), table_name="test_dataset")

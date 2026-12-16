@@ -1,6 +1,7 @@
 summary: 'Twilio: Notify of new dataset records'
 description: Send a Twilio WhatsApp message when new records are written to a
-  dataset. The content template is {{1}}; this script assembles that sentence.
+  dataset. The content template has one variable, {{1}}, between a fixed English header
+  and footer; this script assembles the sentence for {{1}}.
   This script is included as a step in  a Flow and should not be called
   directly.
 lock: '!inline f/connectors/twilio/twilio_dataset_update.script.lock'
@@ -13,6 +14,7 @@ schema:
     - db
     - data_statistics
     - db_table_name
+    - filter_value
     - bbox
     - instance_slug
     - language
@@ -46,6 +48,15 @@ schema:
       format: dynselect-db_table_name
       nullable: true
       title: Dataset
+    filter_value:
+      type: string
+      description: Optional value of `filter_column` to report on, such as one
+        category. Only records with that value are counted, and no message is
+        sent when there are none. Matched ignoring case. Requires
+        `data_statistics.list_of_values` to map each value to its count.
+      default: null
+      nullable: true
+      originalType: string
     instance_slug:
       type: string
       description: The slug for the instance, used to construct the map link. The link

@@ -1,0 +1,174 @@
+summary: 'CoMapeo: Fetch Observations and Notify'
+description: >-
+  This flow connects two scripts: (1) CoMapeo: Fetch Observations, Tracks, and
+  Categories (2) Twilio: Notify of new dataset records. It sends a message when
+  new observations from one CoMapeo project are written to the warehouse.
+value:
+  modules:
+    - id: fetch
+      value:
+        type: script
+        input_transforms:
+          comapeo:
+            type: javascript
+            expr: flow_input.comapeo
+          comapeo_project_blocklist:
+            type: javascript
+            expr: flow_input.comapeo_project_blocklist
+          db:
+            type: javascript
+            expr: flow_input.db
+          db_table_prefix:
+            type: javascript
+            expr: flow_input.db_table_prefix
+          attachment_root:
+            type: javascript
+            expr: flow_input.attachment_root
+          fail_on_missing_attachments:
+            type: static
+            value: false
+        is_trigger: false
+        path: f/connectors/comapeo/comapeo_pull
+      continue_on_error: false
+    - id: notify
+      value:
+        type: script
+        input_transforms:
+          data_statistics:
+            type: javascript
+            expr: |-
+              (() => {
+                const stats = results.fetch[flow_input.comapeo_project_name];
+                if (!stats) {
+                  throw new Error(
+                    `No CoMapeo project named "${flow_input.comapeo_project_name}" was fetched. ` +
+                    `Fetched projects: ${Object.keys(results.fetch).join(", ")}`
+                  );
+                }
+                return {
+                  new_records: stats.new_observations,
+                  data_type: "observations",
+                  filter_column: flow_input.category ? "category" : "categories",
+                  list_of_values: stats.new_observations_by_category,
+                };
+              })()
+          db_table_name:
+            type: javascript
+            expr: results.fetch[flow_input.comapeo_project_name]?.db_table_name
+          filter_value:
+            type: javascript
+            expr: flow_input.category
+          instance_slug:
+            type: javascript
+            expr: flow_input.instance_slug
+          language:
+            type: javascript
+            expr: flow_input.language
+          twilio_message_template:
+            type: javascript
+            expr: flow_input.twilio_message_template
+        is_trigger: false
+        path: f/connectors/twilio/twilio_dataset_update
+      continue_on_error: false
+      skip_if:
+        expr: 'Object.keys(results.fetch || {}).length === 0'
+schema:
+  $schema: 'https://json-schema.org/draft/2020-12/schema'
+  type: object
+  order:
+    - comapeo
+    - comapeo_project_blocklist
+    - db
+    - db_table_prefix
+    - attachment_root
+    - comapeo_project_name
+    - category
+    - instance_slug
+    - language
+    - twilio_message_template
+  properties:
+    comapeo:
+      type: object
+      description: >-
+        A server URL and access token pair to connect to a CoMapeo archive
+        server.
+      default: null
+      format: resource-comapeo_server
+    comapeo_project_blocklist:
+      type: array
+      description: >-
+        An optional blocklist of project names to exclude from fetching. Names
+        must match the project name shown in CoMapeo.
+      default: null
+      items:
+        type: string
+      originalType: string[]
+    db:
+      type: object
+      description: A database connection for storing tabular data.
+      default: null
+      format: resource-postgresql
+    db_table_prefix:
+      type: string
+      description: >-
+        A prefix added to the database table names. With "comapeo" and a
+        project named "My Mapeo Project", observations are written to
+        `comapeo_my_mapeo_project_observations`.
+      default: comapeo
+      originalType: string
+    attachment_root:
+      type: string
+      description: A path where CoMapeo attachments will be stored.
+      default: /persistent-storage/datalake
+      originalType: string
+    comapeo_project_name:
+      type: string
+      description: >-
+        The CoMapeo project to send messages about, as its name is shown in
+        CoMapeo. All projects are still fetched and written. The flow fails if
+        no project with this name was fetched.
+      default: null
+      originalType: string
+    category:
+      type: string
+      description: >-
+        Optional CoMapeo category, such as "Threat". When set, a message is
+        sent only when new observations in this category were written, and it
+        counts only those. Matched ignoring case. When omitted, any new
+        observation triggers a message.
+      default: null
+      nullable: true
+      originalType: string
+    instance_slug:
+      type: string
+      description: >-
+        The Guardian Connector instance slug, used to link to the map:
+        https://explorer.<instance_slug>.guardianconnector.net/map/<table>.
+        When omitted, the message has no link.
+      default: null
+      nullable: true
+      originalType: string
+    language:
+      type: string
+      description: Language for the message body.
+      default: English
+      enum:
+        - English
+        - Español
+        - Português
+        - Nederlands
+        - Swahili
+        - Thai
+      originalType: string
+    twilio_message_template:
+      type: object
+      description: >-
+        Twilio account credentials, recipient numbers, and the content template
+        for dataset update messages (one `{{1}}` variable). This is not the same
+        template as the change detection alerts.
+      format: resource-twilio_message_template
+  required:
+    - comapeo
+    - db
+    - comapeo_project_name
+    - twilio_message_template
