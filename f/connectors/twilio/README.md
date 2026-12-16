@@ -39,7 +39,7 @@ Translations are available in English, Dutch, Portuguese, and Spanish. Each lang
 
 # `twilio_dataset_update`: Notify of new dataset records
 
-This script sends a WhatsApp message when an upstream connector adds new rows to a dataset. It can be called by the CoMapeo observations connector or a GeoJSON boundary filter. Any spatial filtering happens upstream: the filter counts intersecting features and passes the count to this script, which formats and sends the message. No message is sent when the count is 0.
+This script sends a WhatsApp message when an upstream connector adds new rows to a dataset. The [CoMapeo: Fetch Observations and Notify](../../flows/comapeo_pull_notify.flow/README.md) flow runs it after new CoMapeo observations are written. A GeoJSON boundary filter can call it too. Any spatial filtering happens upstream: the filter counts intersecting features and passes the count to this script, which formats and sends the message. No message is sent when the count is 0.
 
 The Twilio content template body is `{{1}}`. The script fills `{{1}}` and leaves out empty clauses. `language` selects the fixed wording: English, Español, Português, Nederlands, Swahili, or Thai. `data_type`, `filter_column`, and `list_of_values` are included as given. When `data_type` is omitted, the script uses that language's word for "records".
 
