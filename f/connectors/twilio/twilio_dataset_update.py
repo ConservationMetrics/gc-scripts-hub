@@ -32,8 +32,10 @@ logger = logging.getLogger(__name__)
 # Fixed wording. "written", "area", and "view" fit any data_type word. Known
 # data types ("records", "observations") have their own word in each language,
 # and their own sentences where the defaults would not agree with that word
-# (e.g. Spanish "observaciones nuevas fueron escritas"). Any other data_type,
-# and any filter_column without a label here, pass through as given.
+# (e.g. Spanish "observaciones nuevas fueron escritas"). "one" holds the
+# wording for a count of 1. Labels are (singular, plural), chosen by how many
+# values follow. Any other data_type, and any filter_column without a label
+# here, pass through as given and always use the plural wording.
 _PHRASES = {
     "English": {
         "written": "{count} new {data_type} were written to {table}.",
@@ -43,10 +45,30 @@ _PHRASES = {
         ),
         "view": "View them here: {url}",
         "data_types": {
-            "records": {"data_type": "records"},
-            "observations": {"data_type": "observations"},
+            "records": {
+                "data_type": "records",
+                "one": {
+                    "written": "{count} new record was written to {table}.",
+                    "area": (
+                        "{count} new record was detected within an area of "
+                        "interest of {area} and written to {table}."
+                    ),
+                    "view": "View it here: {url}",
+                },
+            },
+            "observations": {
+                "data_type": "observations",
+                "one": {
+                    "written": "{count} new observation was written to {table}.",
+                    "area": (
+                        "{count} new observation was detected within an area of "
+                        "interest of {area} and written to {table}."
+                    ),
+                    "view": "View it here: {url}",
+                },
+            },
         },
-        "labels": {"category": "category", "categories": "categories"},
+        "labels": {"category": ("category", "categories")},
     },
     "Español": {
         "written": "{count} {data_type} nuevos fueron escritos en {table}.",
@@ -56,9 +78,27 @@ _PHRASES = {
         ),
         "view": "Consúltalos aquí: {url}",
         "data_types": {
-            "records": {"data_type": "registros"},
+            "records": {
+                "data_type": "registros",
+                "one": {
+                    "written": "{count} registro nuevo fue escrito en {table}.",
+                    "area": (
+                        "{count} registro nuevo fue detectado dentro de un área "
+                        "de interés de {area} y escrito en {table}."
+                    ),
+                    "view": "Consúltalo aquí: {url}",
+                },
+            },
             "observations": {
                 "data_type": "observaciones",
+                "one": {
+                    "written": "{count} observación nueva fue escrita en {table}.",
+                    "area": (
+                        "{count} observación nueva fue detectada dentro de un área "
+                        "de interés de {area} y escrita en {table}."
+                    ),
+                    "view": "Consúltala aquí: {url}",
+                },
                 "written": "{count} {data_type} nuevas fueron escritas en {table}.",
                 "area": (
                     "{count} {data_type} nuevas fueron detectadas dentro de un "
@@ -67,7 +107,7 @@ _PHRASES = {
                 "view": "Consúltalas aquí: {url}",
             },
         },
-        "labels": {"category": "categoría", "categories": "categorías"},
+        "labels": {"category": ("categoría", "categorías")},
     },
     "Português": {
         "written": "{count} {data_type} novos foram escritos em {table}.",
@@ -77,9 +117,27 @@ _PHRASES = {
         ),
         "view": "Veja-os aqui: {url}",
         "data_types": {
-            "records": {"data_type": "registros"},
+            "records": {
+                "data_type": "registros",
+                "one": {
+                    "written": "{count} registro novo foi escrito em {table}.",
+                    "area": (
+                        "{count} registro novo foi detectado dentro de uma área "
+                        "de interesse de {area} e escrito em {table}."
+                    ),
+                    "view": "Veja-o aqui: {url}",
+                },
+            },
             "observations": {
                 "data_type": "observações",
+                "one": {
+                    "written": "{count} observação nova foi escrita em {table}.",
+                    "area": (
+                        "{count} observação nova foi detectada dentro de uma área "
+                        "de interesse de {area} e escrita em {table}."
+                    ),
+                    "view": "Veja-a aqui: {url}",
+                },
                 "written": "{count} {data_type} novas foram escritas em {table}.",
                 "area": (
                     "{count} {data_type} novas foram detectadas dentro de uma "
@@ -88,7 +146,7 @@ _PHRASES = {
                 "view": "Veja-as aqui: {url}",
             },
         },
-        "labels": {"category": "categoria", "categories": "categorias"},
+        "labels": {"category": ("categoria", "categorias")},
     },
     "Nederlands": {
         "written": "{count} nieuwe {data_type} zijn weggeschreven naar {table}.",
@@ -98,10 +156,28 @@ _PHRASES = {
         ),
         "view": "Bekijk ze hier: {url}",
         "data_types": {
-            "records": {"data_type": "registraties"},
-            "observations": {"data_type": "waarnemingen"},
+            "records": {
+                "data_type": "registraties",
+                "one": {
+                    "written": "{count} nieuwe registratie is weggeschreven naar {table}.",
+                    "area": (
+                        "{count} nieuwe registratie is gedetecteerd binnen een "
+                        "interessegebied van {area} en weggeschreven naar {table}."
+                    ),
+                },
+            },
+            "observations": {
+                "data_type": "waarnemingen",
+                "one": {
+                    "written": "{count} nieuwe waarneming is weggeschreven naar {table}.",
+                    "area": (
+                        "{count} nieuwe waarneming is gedetecteerd binnen een "
+                        "interessegebied van {area} en weggeschreven naar {table}."
+                    ),
+                },
+            },
         },
-        "labels": {"category": "categorie", "categories": "categorieën"},
+        "labels": {"category": ("categorie", "categorieën")},
     },
     "Swahili": {
         "written": "{count} {data_type} mpya zimeandikwa kwenye {table}.",
@@ -111,9 +187,27 @@ _PHRASES = {
         ),
         "view": "Zitazame hapa: {url}",
         "data_types": {
-            "records": {"data_type": "rekodi"},
+            "records": {
+                "data_type": "rekodi",
+                "one": {
+                    "written": "{count} rekodi mpya imeandikwa kwenye {table}.",
+                    "area": (
+                        "{count} rekodi mpya imegunduliwa ndani ya eneo la maslahi "
+                        "la {area} na kuandikwa kwenye {table}."
+                    ),
+                    "view": "Itazame hapa: {url}",
+                },
+            },
             "observations": {
                 "data_type": "rekodi za uchunguzi",
+                "one": {
+                    "written": "{count} rekodi mpya ya uchunguzi imeandikwa kwenye {table}.",
+                    "area": (
+                        "{count} rekodi mpya ya uchunguzi imegunduliwa ndani ya eneo "
+                        "la maslahi la {area} na kuandikwa kwenye {table}."
+                    ),
+                    "view": "Itazame hapa: {url}",
+                },
                 "written": "{count} rekodi mpya za uchunguzi zimeandikwa kwenye {table}.",
                 "area": (
                     "{count} rekodi mpya za uchunguzi zimegunduliwa ndani ya eneo "
@@ -121,7 +215,7 @@ _PHRASES = {
                 ),
             },
         },
-        "labels": {"category": "kategoria", "categories": "kategoria"},
+        "labels": {"category": ("kategoria", "kategoria")},
     },
     "Thai": {
         "written": "{count} {data_type} ใหม่ถูกเขียนลงใน {table}.",
@@ -133,7 +227,7 @@ _PHRASES = {
             "records": {"data_type": "รายการ"},
             "observations": {"data_type": "การสังเกต"},
         },
-        "labels": {"category": "หมวดหมู่", "categories": "หมวดหมู่"},
+        "labels": {"category": ("หมวดหมู่", "หมวดหมู่")},
     },
 }
 
@@ -155,12 +249,16 @@ def _plain(value) -> str | None:
     return text or None
 
 
-def _format_values(list_of_values) -> str | None:
+# Label keys, so a caller may pass a label in either number.
+_LABEL_KEYS = {"category": "category", "categories": "category"}
+
+
+def _value_list(list_of_values) -> list[str]:
     # A dict maps each value to its count; the message lists the values.
     if isinstance(list_of_values, (list, tuple, dict)):
-        parts = [text for item in list_of_values if (text := _plain(item))]
-        return ", ".join(parts) or None
-    return _plain(list_of_values)
+        return [text for item in list_of_values if (text := _plain(item))]
+    text = _plain(list_of_values)
+    return [text] if text else []
 
 
 def _format_bbox(bbox) -> str | None:
@@ -237,7 +335,12 @@ def build_dataset_update_message(
     phrases = _phrases(language)
     data_type = _plain(data_statistics.get("data_type")) or "records"
     known = phrases["data_types"].get(data_type.casefold())
-    wording = {**phrases, **known} if known else {**phrases, "data_type": data_type}
+    if known:
+        wording = {**phrases, **known}
+        if new_records == 1:
+            wording.update(known.get("one", {}))
+    else:
+        wording = {**phrases, "data_type": data_type}
     area = _format_bbox(bbox)
     fields = {
         "count": new_records,
@@ -248,10 +351,13 @@ def build_dataset_update_message(
     message = wording["area" if area else "written"].format(**fields)
 
     filter_column = _plain(data_statistics.get("filter_column"))
-    values = _format_values(data_statistics.get("list_of_values"))
+    values = _value_list(data_statistics.get("list_of_values"))
     if filter_column and values:
-        label = phrases["labels"].get(filter_column.casefold(), filter_column)
-        message += f" {_initcap_first_word(label)}: {values}."
+        label = filter_column
+        forms = phrases["labels"].get(_LABEL_KEYS.get(filter_column.casefold()))
+        if forms:
+            label = forms[0] if len(values) == 1 else forms[1]
+        message += f" {_initcap_first_word(label)}: {', '.join(values)}."
 
     slug = _plain(instance_slug)
     if slug:

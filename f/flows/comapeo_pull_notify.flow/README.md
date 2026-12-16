@@ -14,7 +14,7 @@ The fetch step writes all CoMapeo projects to the warehouse, as the script does 
 With `category` set to `Camp`:
 
 ```
-1 new observations were written to *comapeo_my_mapeo_project_observations*. Category: Camp. View them here: https://explorer.springfield.guardianconnector.net/map/comapeo_my_mapeo_project_observations
+1 new observation was written to *comapeo_my_mapeo_project_observations*. Category: Camp. View it here: https://explorer.springfield.guardianconnector.net/map/comapeo_my_mapeo_project_observations
 ```
 
 With `language` set to `Español`:

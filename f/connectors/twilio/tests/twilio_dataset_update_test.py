@@ -184,7 +184,7 @@ _CATEGORY_COUNTS = {
 def test_counts_by_value_list_the_values():
     assert build_dataset_update_message(_CATEGORY_COUNTS, "table_a") == (
         "4 new CoMapeo observations were written to *table_a*. "
-        "Category: Camp, Water Source."
+        "Categories: Camp, Water Source."
     )
 
 
@@ -302,3 +302,89 @@ def test_unknown_data_type_and_column_pass_through():
     assert message == (
         "2 envíos nuevos fueron escritos en *table_a*. Tipo de amenaza: minería."
     )
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        (
+            "English",
+            "1 new observation was written to *table_a*. Category: Camp. "
+            "View it here: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Español",
+            "1 observación nueva fue escrita en *table_a*. Categoría: Camp. "
+            "Consúltala aquí: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Português",
+            "1 observação nova foi escrita em *table_a*. Categoria: Camp. "
+            "Veja-a aqui: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Nederlands",
+            "1 nieuwe waarneming is weggeschreven naar *table_a*. Categorie: Camp. "
+            "Bekijk ze hier: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Swahili",
+            "1 rekodi mpya ya uchunguzi imeandikwa kwenye *table_a*. "
+            "Kategoria: Camp. "
+            "Itazame hapa: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Thai",
+            "1 การสังเกต ใหม่ถูกเขียนลงใน *table_a*. หมวดหมู่: Camp. "
+            "ดูได้ที่นี่: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+    ],
+)
+def test_one_observation_is_singular(language, expected):
+    # "categories" is what the flow passes when no category filter is set.
+    statistics = {
+        "new_records": 1,
+        "data_type": "observations",
+        "filter_column": "categories",
+        "list_of_values": {"Camp": 1},
+    }
+    message = build_dataset_update_message(
+        statistics, "table_a", instance_slug="springfield", language=language
+    )
+    assert message == expected
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("English", "1 new record was written to *table_a*."),
+        ("Español", "1 registro nuevo fue escrito en *table_a*."),
+        ("Português", "1 registro novo foi escrito em *table_a*."),
+        ("Nederlands", "1 nieuwe registratie is weggeschreven naar *table_a*."),
+        ("Swahili", "1 rekodi mpya imeandikwa kwenye *table_a*."),
+    ],
+)
+def test_one_record_is_singular(language, expected):
+    assert (
+        build_dataset_update_message({"new_records": 1}, "table_a", language=language)
+        == expected
+    )
+
+
+def test_one_record_area_sentence():
+    message = build_dataset_update_message(
+        {"new_records": 1, "data_type": "observations"},
+        "table_a",
+        bbox=[[-61.8, 17.3], [-61.5, 17.6]],
+        language="Português",
+    )
+    assert message == (
+        "1 observação nova foi detectada dentro de uma área de interesse de "
+        "[[-61.8, 17.3], [-61.5, 17.6]] e escrita em *table_a*."
+    )
+
+
+def test_custom_data_type_keeps_plural_wording():
+    assert build_dataset_update_message(
+        {"new_records": 1, "data_type": "features"}, "table_a"
+    ) == ("1 new features were written to *table_a*.")

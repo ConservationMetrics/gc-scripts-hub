@@ -46,9 +46,11 @@ The Twilio content template body is `{{1}}`. The script fills `{{1}}` and leaves
 The script translates these `data_statistics` words:
 
 - `data_type` `records` (the default) and `observations`. Each has its own sentences where a language needs them, so the words agree. For example, Spanish uses "observaciones nuevas fueron escritas" but "registros nuevos fueron escritos".
-- `filter_column` `category` and `categories`.
+- `filter_column` `category` and `categories`, as "Category" before one value and "Categories" before more than one.
 
-Any other `data_type` or `filter_column` is included as given, in the default sentence for that language, so pass it in the message language. Spanish and Portuguese then use masculine forms. `list_of_values` is always included as given.
+For `records` and `observations`, a count of 1 uses singular wording, such as "1 new observation was written to …" or "1 observación nueva fue escrita en …".
+
+Any other `data_type` or `filter_column` is included as given, in the default sentence for that language, so pass it in the message language. That sentence is plural, even for a count of 1, and Spanish and Portuguese use masculine forms. `list_of_values` is always included as given.
 
 Raw message body, no values filled in:
 
