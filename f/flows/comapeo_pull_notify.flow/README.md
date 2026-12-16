@@ -8,8 +8,14 @@ This flow connects two scripts:
 The fetch step writes all CoMapeo projects to the warehouse, as the script does when it runs on its own. The notify step then sends a WhatsApp message about one project, named in `comapeo_project_name`, when new observations were written for it:
 
 ```
+NOTIFICATION:
+
 3 new observations were written to *comapeo_my_mapeo_project_observations*. Categories: Camp, Water Source. View them here: https://explorer.springfield.guardianconnector.net/map/comapeo_my_mapeo_project_observations
+
+[Sent by Conservation Metrics, Inc.]
 ```
+
+The header and footer come from the Twilio template and are always in English. The examples below show only the sentence the flow fills in.
 
 With `category` set to `Camp`:
 
@@ -44,4 +50,4 @@ The fetch inputs (`comapeo`, `comapeo_project_blocklist`, `db`, `db_table_prefix
 
 **`instance_slug`** is passed to the Twilio script. Without it, the message has no map link.
 
-**`twilio_message_template`** is a Twilio resource whose content template body is `{{1}}`. It must not be the template used for change detection alerts. See the [Twilio README](../../connectors/twilio/README.md#twilio_dataset_update-notify-of-new-dataset-records).
+**`twilio_message_template`** is a Twilio resource for the dataset update content template, whose only variable is `{{1}}`. It must not be the template used for change detection alerts. See the [Twilio README](../../connectors/twilio/README.md#twilio_dataset_update-notify-of-new-dataset-records).

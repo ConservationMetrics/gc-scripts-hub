@@ -1,6 +1,7 @@
 summary: 'Twilio: Notify of new dataset records'
 description: Send a Twilio WhatsApp message when new records are written to a
-  dataset. The content template is {{1}}; this script assembles that sentence.
+  dataset. The content template has one variable, {{1}}, between a fixed English header
+  and footer; this script assembles the sentence for {{1}}.
   This script is included as a step in  a Flow and should not be called
   directly.
 lock: '!inline f/connectors/twilio/twilio_dataset_update.script.lock'

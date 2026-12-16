@@ -319,7 +319,8 @@ def build_dataset_update_message(
 ) -> str:
     """Build the WhatsApp body for one dataset write.
 
-    The Twilio content template body is ``{{1}}``; this function fills it.
+    The Twilio content template wraps ``{{1}}`` in a fixed English header and
+    footer; this function builds the text for ``{{1}}``.
     Optional clauses are left out here. ``language`` selects the wording.
     ``data_type`` "records" (the default) and "observations", and
     ``filter_column`` "category" and "categories", are translated; other

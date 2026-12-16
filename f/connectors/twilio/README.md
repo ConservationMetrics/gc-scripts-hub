@@ -41,7 +41,17 @@ Translations are available in English, Dutch, Portuguese, and Spanish. Each lang
 
 This script sends a WhatsApp message when an upstream connector adds new rows to a dataset. The [CoMapeo: Fetch Observations and Notify](../../flows/comapeo_pull_notify.flow/README.md) flow runs it after new CoMapeo observations are written. A GeoJSON boundary filter can call it too. Any spatial filtering happens upstream: the filter counts intersecting features and passes the count to this script, which formats and sends the message. No message is sent when the count is 0.
 
-The Twilio content template body is `{{1}}`. The script fills `{{1}}` and leaves out empty clauses. Because the whole sentence is filled in here rather than in Twilio, one approved template serves every language. `language` selects the wording: English, Español, Português, Nederlands, Swahili, or Thai.
+The approved Twilio content template has one variable, `{{1}}`, between a fixed header and footer:
+
+```
+NOTIFICATION:
+
+{{1}}
+
+[Sent by Conservation Metrics, Inc.]
+```
+
+The script fills `{{1}}` with the whole sentence and leaves out empty clauses. Because the sentence is built here rather than in Twilio, one approved template serves every language. `language` selects the wording: English, Español, Português, Nederlands, Swahili, or Thai. The header and footer are part of the template, so they stay in English. The examples below show only the `{{1}}` text.
 
 The script translates these `data_statistics` words:
 

@@ -164,7 +164,7 @@ schema:
       type: object
       description: >-
         Twilio account credentials, recipient numbers, and the content template
-        for dataset update messages (a `{{1}}` body). This is not the same
+        for dataset update messages (one `{{1}}` variable). This is not the same
         template as the change detection alerts.
       format: resource-twilio_message_template
   required:
