@@ -45,6 +45,27 @@ _MAX_DATASET_NAME_LENGTH = 53
 
 ALERTS_METADATA_FILENAME = "alerts_tier_history.csv"
 
+# Retroactive alerts (alerts from earlier months that the provider circulates
+# later) have this marker before the alert ID in their filenames, e.g.
+# RT_<id>.geojson and S2_T1_RT_<id>.tif
+RETROACTIVE_PREFIX = "RT"
+
+
+def _is_retroactive(filename):
+    """Return True if a filename or alert ID marks a retroactive alert.
+
+    Examples
+    --------
+    >>> _is_retroactive("RT_202609920016166049.geojson")
+    True
+    >>> _is_retroactive("S2_T1_RT_202608182001616604.tif")
+    True
+    >>> _is_retroactive("alert_202309900112345671.geojson")
+    False
+    """
+    stem = Path(str(filename)).name.split(".")[0]
+    return RETROACTIVE_PREFIX in stem.split("_")
+
 
 def existing_db_table_name(db: postgresql | None = None, **_):
     """Windmill dynamic select. Defined here so the `db` resource is resolved."""
@@ -59,7 +80,7 @@ def main(
     db: postgresql,
     db_table_name: str | None = None,
     destination_path: str = "/persistent-storage/datalake/change_detection/alerts",
-    max_months_lookback: int = None,
+    max_months_lookback: int | None = 4,
     destination_action: Literal[
         "create_new_dataset", "use_existing_dataset"
     ] = "create_new_dataset",
@@ -214,7 +235,16 @@ def _main(
         db_table_name,
         predefined_schema=create_alerts_table,
     )
-    alerts_data_written = alerts_writer.handle_output(prepared_alerts_data)
+    # Retroactive alerts are written to the database, but they do not count
+    # as new alerts: the result (and the notification that follows it) is
+    # only about the latest month.
+    retroactive_alerts = [a for a in prepared_alerts_data if _is_retroactive_alert(a)]
+    current_alerts = [a for a in prepared_alerts_data if not _is_retroactive_alert(a)]
+    alerts_data_written = alerts_writer.handle_output(current_alerts)
+    if retroactive_alerts and alerts_writer.handle_output(retroactive_alerts):
+        logger.info(
+            "Wrote retroactive alerts; they are not counted in the alerts statistics."
+        )
 
     alerts_metadata_table_name = f"{db_table_name}__metadata"
     logger.info(
@@ -237,6 +267,13 @@ def _main(
     )
 
 
+def _is_retroactive_alert(alert):
+    """Return True if a prepared alert came from a retroactive alert file or ID."""
+    return _is_retroactive(alert.get("source_file_name") or "") or _is_retroactive(
+        alert.get("alert_id") or ""
+    )
+
+
 def _get_rel_filepath(local_file_path, territory_id):
     """Generate the relative file path for a file based on its blob name and local path.
 
@@ -247,6 +284,9 @@ def _get_rel_filepath(local_file_path, territory_id):
     -------
     If the local_file_path is '/datalake/change_detection/alerts/2023/01/alert_12345.tif'
     and territory_id is 1, the function will return '1/2023/01/12345/images'.
+
+    Retroactive alerts keep their RT_ prefix on the alert directory: for
+    '.../2023/01/S2_T1_RT_12345.tif' the function returns '1/2023/01/RT_12345/images'.
 
     Parameters
     ----------
@@ -269,6 +309,9 @@ def _get_rel_filepath(local_file_path, territory_id):
     if "tier3" in filename.lower():
         return str(Path(str(territory_id), year, month))
     alert_id = filename.split(".")[0].split("_")[-1]
+    # Retroactive alerts keep the RT_ prefix on their directory, e.g. RT_<id>
+    if _is_retroactive(filename):
+        alert_id = f"{RETROACTIVE_PREFIX}_{alert_id}"
     filepath = Path(str(territory_id), year, month, alert_id)
     if filename.lower().endswith((".tif", ".tiff", ".jpg", ".jpeg")):
         filepath = filepath / "images"
@@ -678,12 +721,18 @@ def _generate_alerts_statistics_from_data(prepared_alerts_data):
     if latest_year is None:
         return None
 
-    # Filter alerts for the latest month/year and collect statistics
+    def _year_month(alert):
+        try:
+            return (int(alert.get("year_detec")), int(alert.get("month_detec")))
+        except (ValueError, TypeError):
+            return None
+
+    # Filter alerts for the latest month/year and collect statistics.
+    # Compare as numbers, since the provider zero-pads months (e.g. "09").
     latest_alerts = [
         alert
         for alert in prepared_alerts_data
-        if alert.get("month_detec") == str(latest_month)
-        and alert.get("year_detec") == str(latest_year)
+        if _year_month(alert) == (latest_year, latest_month)
     ]
 
     # Get unique alert types
@@ -779,6 +828,7 @@ def prepare_alerts_data(local_directory, geojson_files, alerts_provider):
     alerts_statistics : dict or None
         A dictionary containing alert statistics: total alerts, month/year,
         and description of alerts for the latest month. None if no data.
+        Retroactive alerts are not counted.
     """
     prepared_alerts_data = []
 
@@ -846,8 +896,11 @@ def prepare_alerts_data(local_directory, geojson_files, alerts_provider):
 
     logger.info("Successfully prepared flattened alerts data.")
 
-    # Generate alerts statistics from the data
-    alerts_statistics = _generate_alerts_statistics_from_data(prepared_alerts_data)
+    # Generate alerts statistics from the data. Retroactive alerts belong to
+    # earlier months, so they are left out of the latest month's statistics.
+    alerts_statistics = _generate_alerts_statistics_from_data(
+        [alert for alert in prepared_alerts_data if not _is_retroactive_alert(alert)]
+    )
 
     return prepared_alerts_data, alerts_statistics
 

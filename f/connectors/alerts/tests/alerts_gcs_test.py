@@ -16,6 +16,8 @@ from f.common_logic.db_operations import USE_EXISTING_DATASET
 from f.connectors.alerts.alerts_gcs import (
     _choose_latest_alerts_statistics,
     _generate_alerts_statistics_from_data,
+    _get_rel_filepath,
+    _is_retroactive,
     _lookup_alert_type,
     _main,
     main,
@@ -843,6 +845,28 @@ def test_generate_alerts_statistics_from_data():
     assert stats_with_day is not None
     assert stats_with_day["date"] == "25/9/2023"
 
+    # Zero-padded months (as the provider sends them) are counted
+    prepared_data_padded = [
+        {
+            "alert_id": "alert_1",
+            "month_detec": "09",
+            "year_detec": "2023",
+            "day_detec": "15",
+            "alert_type": "deforestation",
+        },
+        {
+            "alert_id": "alert_2",
+            "month_detec": "9",
+            "year_detec": "2023",
+            "alert_type": "deforestation",
+        },
+    ]
+    stats_padded = _generate_alerts_statistics_from_data(
+        prepared_alerts_data=prepared_data_padded
+    )
+    assert stats_padded["total_alerts"] == "2"
+    assert stats_padded["date"] == "15/9/2023"
+
 
 def test_choose_latest_alerts_statistics():
     """Test that _choose_latest_alerts_statistics correctly chooses the winning statistics."""
@@ -1333,3 +1357,271 @@ def test_use_existing_dataset_requires_a_real_table(pg_database):
             destination_action=USE_EXISTING_DATASET,
             existing_db_table_name="missing_dataset",
         )
+
+
+# --- Retroactive (RT_) alerts ---
+
+RT_ALERT_ID = "202308900155555551"
+RT_GCS_FILES = {
+    # GCS path -> fixture to copy
+    f"100/vector/2023/08/RT_{RT_ALERT_ID}.geojson": None,
+    f"100/raster/2023/08/S1_T0_RT_{RT_ALERT_ID}.tif": "S1_T0_202309900112345671.tif",
+    f"100/raster/2023/08/S1_T1_RT_{RT_ALERT_ID}.tif": "S1_T1_202309900112345671.tif",
+    f"100/raster/2023/08/S2_T0_RT_{RT_ALERT_ID}.tiff": "S2_T0_202309900112345671.tif",
+    f"100/raster/2023/08/S2_T1_RT_{RT_ALERT_ID}.tiff": "S2_T1_202309900112345671.tif",
+}
+
+
+def _retroactive_geojson(alert_id=RT_ALERT_ID, month="08", year="2023"):
+    """The fixture alert, recast as a retroactive alert from an earlier month."""
+    with open(Path(assets_directory, "alert_202309900112345671.geojson")) as f:
+        geojson = json.load(f)
+    props = geojson["features"][0]["properties"]
+    props["id"] = alert_id
+    props["month_detec"] = month
+    props["year_detec"] = year
+    return geojson
+
+
+def _upload_retroactive_alerts(storage_client):
+    bucket = storage_client.bucket(MOCK_BUCKET_NAME)
+    for blob_name, fixture in RT_GCS_FILES.items():
+        blob = bucket.blob(blob_name)
+        if fixture is None:
+            blob.upload_from_string(json.dumps(_retroactive_geojson()))
+        else:
+            blob.upload_from_filename(Path(assets_directory, fixture))
+
+
+@pytest.mark.parametrize(
+    "filename, expected",
+    [
+        (f"RT_{RT_ALERT_ID}.geojson", True),
+        (f"S2_T1_RT_{RT_ALERT_ID}.tif", True),
+        (f"S2_T0_RT_{RT_ALERT_ID}.tiff", True),
+        (f"S2_T0_RT_{RT_ALERT_ID}.jpg", True),
+        (f"/datalake/100/2023/08/RT_{RT_ALERT_ID}/RT_{RT_ALERT_ID}.geojson", True),
+        (f"RT_{RT_ALERT_ID}", True),  # a bare alert ID
+        ("alert_202309900112345671.geojson", False),
+        ("S2_T1_202309900112345671.tif", False),
+        ("100_tier3_2023_09.geojson", False),
+        ("202309900112345671", False),
+    ],
+)
+def test_is_retroactive(filename, expected):
+    assert _is_retroactive(filename) is expected
+
+
+@pytest.mark.parametrize(
+    "filename, expected",
+    [
+        (f"RT_{RT_ALERT_ID}.geojson", f"100/2023/08/RT_{RT_ALERT_ID}"),
+        (f"S2_T1_RT_{RT_ALERT_ID}.tif", f"100/2023/08/RT_{RT_ALERT_ID}/images"),
+        (f"S2_T0_RT_{RT_ALERT_ID}.tiff", f"100/2023/08/RT_{RT_ALERT_ID}/images"),
+        (f"S2_T0_RT_{RT_ALERT_ID}.jpg", f"100/2023/08/RT_{RT_ALERT_ID}/images"),
+        (f"alert_{RT_ALERT_ID}.geojson", f"100/2023/08/{RT_ALERT_ID}"),
+        (f"S2_T1_{RT_ALERT_ID}.tif", f"100/2023/08/{RT_ALERT_ID}/images"),
+    ],
+)
+def test_get_rel_filepath_retroactive(filename, expected):
+    local_file_path = f"/datalake/100/vector/2023/08/{filename}"
+    assert _get_rel_filepath(local_file_path, 100) == expected
+
+
+def test_alerts_statistics_exclude_retroactive_alerts(tmp_path):
+    """Retroactive alerts are prepared for the DB but not counted in statistics,
+    even when their month is the same as, or later than, the current alerts'."""
+    current = _retroactive_geojson(alert_id="202310900100000001", month="10")
+    current_file = tmp_path / "alert_202310900100000001.geojson"
+    current_file.write_text(json.dumps(current))
+
+    # Same month as the current alert
+    rt_same_month = tmp_path / "RT_202310900100000002.geojson"
+    rt_same_month.write_text(
+        json.dumps(_retroactive_geojson(alert_id="202310900100000002", month="10"))
+    )
+    # A later month: would otherwise become the "latest month"
+    rt_later_month = tmp_path / "RT_202311900100000003.geojson"
+    rt_later_month.write_text(
+        json.dumps(_retroactive_geojson(alert_id="202311900100000003", month="11"))
+    )
+
+    prepared, stats = prepare_alerts_data(
+        local_directory=tmp_path,
+        geojson_files=[str(current_file), str(rt_same_month), str(rt_later_month)],
+        alerts_provider="test_provider",
+    )
+
+    # All alerts are prepared for the DB...
+    assert len(prepared) == 3
+    # ...but only the current one is counted
+    assert stats["total_alerts"] == "1"
+    assert stats["date"] == "15/10/2023"
+
+
+def test_alerts_statistics_exclude_retroactive_alert_ids(tmp_path):
+    """An alert whose ID carries the RT_ prefix is retroactive whatever its file is called."""
+    geojson = _retroactive_geojson(alert_id=f"RT_{RT_ALERT_ID}")
+    test_file = tmp_path / "alerts.geojson"
+    test_file.write_text(json.dumps(geojson))
+
+    prepared, stats = prepare_alerts_data(
+        local_directory=tmp_path,
+        geojson_files=[str(test_file)],
+        alerts_provider="test_provider",
+    )
+
+    assert len(prepared) == 1
+    assert stats is None
+
+
+def test_alerts_statistics_only_retroactive_alerts(tmp_path):
+    test_file = tmp_path / f"RT_{RT_ALERT_ID}.geojson"
+    test_file.write_text(json.dumps(_retroactive_geojson()))
+
+    prepared, stats = prepare_alerts_data(
+        local_directory=tmp_path,
+        geojson_files=[str(test_file)],
+        alerts_provider="test_provider",
+    )
+
+    assert len(prepared) == 1
+    assert stats is None
+
+
+def test_retroactive_alerts_e2e(pg_database, mock_alerts_storage_client, tmp_path):
+    """Retroactive alerts are stored under RT_<id> directories and written to the
+    DB, but do not produce a result when they are the only new alerts."""
+    asset_storage = tmp_path / "datalake"
+    run = dict(
+        storage_client=mock_alerts_storage_client,
+        alerts_bucket=MOCK_BUCKET_NAME,
+        alerts_provider="test_provider",
+        territory_id=100,
+        db=pg_database,
+        db_table_name="fake_alerts_retroactive",
+        destination_path=asset_storage,
+        max_months_lookback=None,
+    )
+
+    # First run: the regular alerts and metadata
+    first_result = _main(**run)
+    assert first_result is not None
+
+    # The provider then circulates a retroactive alert for an earlier month
+    _upload_retroactive_alerts(mock_alerts_storage_client)
+    second_result = _main(**run)
+
+    # The retroactive alert is the only new data, so there is nothing to report
+    assert second_result is None
+
+    # ...but it is written to the DB
+    with psycopg.connect(autocommit=True, **pg_database) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT month_detec, source_file_name FROM fake_alerts_retroactive "
+                "WHERE alert_id = %s",
+                (RT_ALERT_ID,),
+            )
+            month_detec, source_file_name = cursor.fetchone()
+            assert month_detec == "08"
+            assert source_file_name.endswith(
+                f"100/2023/08/RT_{RT_ALERT_ID}/RT_{RT_ALERT_ID}.geojson"
+            )
+            cursor.execute("SELECT COUNT(*) FROM fake_alerts_retroactive")
+            assert cursor.fetchone()[0] == 2
+
+    # Files are stored in an RT_<id> directory, keeping their RT_ filenames
+    alert_dir = asset_storage / f"100/2023/08/RT_{RT_ALERT_ID}"
+    assert (alert_dir / f"RT_{RT_ALERT_ID}.geojson").exists()
+    for blob_name in RT_GCS_FILES:
+        filename = Path(blob_name).name
+        if filename.endswith(".geojson"):
+            continue
+        assert (alert_dir / "images" / filename).exists()
+        assert (alert_dir / "images" / Path(filename).with_suffix(".jpg")).exists()
+
+    # No directory without the RT_ prefix
+    assert not (asset_storage / f"100/2023/08/{RT_ALERT_ID}").exists()
+
+    # The regular alert is where it always was
+    assert (
+        asset_storage
+        / "100/2023/09/202309900112345671/alert_202309900112345671.geojson"
+    ).exists()
+
+
+def test_retroactive_alerts_e2e_with_current_alerts(
+    pg_database, mock_alerts_storage_client, tmp_path
+):
+    """When retroactive and current alerts arrive together, the result only
+    counts the current ones."""
+    _upload_retroactive_alerts(mock_alerts_storage_client)
+    # Metadata for territory 100 that the alert data postdates, so the result's
+    # statistics come from the alert data
+    bucket = mock_alerts_storage_client.bucket(MOCK_BUCKET_NAME)
+    bucket.blob("alerts_tier_history.csv").upload_from_string(
+        "territory_id,type_alert,month,year,total_alerts,description_alerts,confidence,tier\n"
+        "100,001,7,2023,4,illegal_fishing,,2\n"
+    )
+
+    result = _main(
+        storage_client=mock_alerts_storage_client,
+        alerts_bucket=MOCK_BUCKET_NAME,
+        alerts_provider="test_provider",
+        territory_id=100,
+        db=pg_database,
+        db_table_name="fake_alerts_retroactive_mixed",
+        destination_path=tmp_path / "datalake",
+        max_months_lookback=None,
+    )
+
+    assert result["alerts_statistics"] == {
+        "total_alerts": "1",
+        "date": "15/9/2023",
+        "description_alerts": "illegal fishing",
+    }
+
+    with psycopg.connect(autocommit=True, **pg_database) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) FROM fake_alerts_retroactive_mixed")
+            assert cursor.fetchone()[0] == 2
+
+
+@pytest.mark.parametrize(
+    "max_months_lookback, downloaded", [(1, False), (2, True), (None, True)]
+)
+@patch("f.common_logic.date_utils.datetime")
+def test_retroactive_alerts_max_months_lookback(
+    mock_datetime,
+    max_months_lookback,
+    downloaded,
+    pg_database,
+    mock_alerts_storage_client,
+    tmp_path,
+):
+    """Retroactive alerts are filtered by the month directory they are in, so a
+    lookback of 1 month misses those from earlier months."""
+    mock_datetime.now.return_value = datetime(2023, 10, 15)
+    _upload_retroactive_alerts(mock_alerts_storage_client)
+    asset_storage = tmp_path / "datalake"
+
+    _main(
+        storage_client=mock_alerts_storage_client,
+        alerts_bucket=MOCK_BUCKET_NAME,
+        alerts_provider="test_provider",
+        territory_id=100,
+        db=pg_database,
+        db_table_name="fake_alerts_retroactive_lookback",
+        destination_path=asset_storage,
+        max_months_lookback=max_months_lookback,
+    )
+
+    # The 09/2023 alert is always within the lookback
+    assert (
+        asset_storage
+        / "100/2023/09/202309900112345671/alert_202309900112345671.geojson"
+    ).exists()
+    assert (
+        asset_storage / f"100/2023/08/RT_{RT_ALERT_ID}/RT_{RT_ALERT_ID}.geojson"
+    ).exists() is downloaded
