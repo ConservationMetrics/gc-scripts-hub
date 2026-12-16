@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from unittest.mock import patch
 
@@ -273,6 +274,78 @@ def test_max_months_lookback_e2e(
             for year, month in months:
                 assert year == 2025
                 assert month >= 7  # July or later
+
+
+@patch("f.connectors.globalforestwatch.gfw_alerts.datetime")
+@patch("f.common_logic.date_utils.datetime")
+def test_dist_alerts(
+    mock_datetime_utils,
+    mock_datetime_gfw,
+    gfw_server,
+    mocked_responses,
+    pg_database,
+    tmp_path,
+):
+    mock_datetime_utils.now.return_value = datetime(2025, 10, 15)
+    mock_datetime_gfw.now.return_value = datetime(2025, 10, 15)
+
+    asset_storage = tmp_path / "datalake"
+
+    main(
+        gfw=gfw_server.gfw_api,
+        bounding_box="[[[-55.2308,5.6945],[-55.2158,5.6945],[-55.2158,5.7055],[-55.2308,5.7055],[-55.2308,5.6945]]]",
+        type_of_alert="umd_glad_dist_alerts",
+        max_months_lookback=3,
+        db=pg_database,
+        db_table_name="dist_alerts",
+        attachment_root=asset_storage,
+    )
+
+    request_body = json.loads(mocked_responses.calls[0].request.body)
+    assert request_body["sql"] == (
+        "SELECT latitude, longitude, umd_glad_dist_alerts__date, "
+        "umd_glad_dist_alerts__confidence FROM results "
+        "WHERE umd_glad_dist_alerts__date >= '2025-07-01'"
+    )
+
+    assert (asset_storage / "dist_alerts" / "dist_alerts.geojson").exists()
+
+    with psycopg.connect(autocommit=True, **pg_database) as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) FROM dist_alerts")
+            assert cursor.fetchone()[0] == 4
+
+            cursor.execute("SELECT DISTINCT alert_type, data_source FROM dist_alerts")
+            assert cursor.fetchall() == [
+                ("umd_glad_dist_alerts", "Global Forest Watch")
+            ]
+
+            cursor.execute(
+                "SELECT confidence, COUNT(*) FROM dist_alerts GROUP BY confidence ORDER BY confidence"
+            )
+            assert cursor.fetchall() == [("high", 2), ("nominal", 2)]
+
+            cursor.execute(
+                "SELECT year_detec, month_detec, day_detec FROM dist_alerts WHERE confidence = 'high' ORDER BY day_detec LIMIT 1"
+            )
+            assert cursor.fetchone() == ("2025", "09", "02")
+
+            # Metadata: one row per day from Jul 1 to Oct 15, 2025
+            cursor.execute("SELECT COUNT(*) FROM dist_alerts__metadata")
+            assert cursor.fetchone()[0] == 107
+
+            cursor.execute(
+                "SELECT total_alerts FROM dist_alerts__metadata WHERE year = 2025 AND month = 8 AND day = 14"
+            )
+            assert cursor.fetchone()[0] == 2
+
+            cursor.execute("SELECT SUM(total_alerts) FROM dist_alerts__metadata")
+            assert cursor.fetchone()[0] == 4
+
+            cursor.execute(
+                "SELECT DISTINCT description_alerts, type_alert FROM dist_alerts__metadata"
+            )
+            assert cursor.fetchall() == [("disturbance", "umd_glad_dist_alerts")]
 
 
 def test_use_existing_dataset_requires_a_real_table(pg_database):
