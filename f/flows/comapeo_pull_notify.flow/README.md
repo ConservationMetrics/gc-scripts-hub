@@ -15,4 +15,4 @@ Set `category` to send messages only about observations in that category. The me
 
 No message is sent when there are no new observations, or none in `category`. The notify step is also skipped when the CoMapeo server has no projects. The flow fails if `comapeo_project_name` does not match a fetched project.
 
-If any attachment fails to download, the fetch step fails after writing the data, and no message is sent for that run.
+Attachments often reach the CoMapeo archive server after their observations, so some may fail to download. Unlike a scheduled run of the script, the fetch step in this flow does not fail when that happens. People are notified of the new observations right away, and `attachments_failed` in the fetch result shows how many attachments are missing. They are downloaded on a later run once the server has them.

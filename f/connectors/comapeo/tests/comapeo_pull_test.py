@@ -1141,6 +1141,24 @@ def test_missing_attachments_geojson_created(
     assert "Failed to download" in feature["properties"]["attachment_download_error"]
 
 
+def test_missing_attachments_still_report_new_observations(
+    comapeoserver_with_failing_attachments, pg_database, tmp_path
+):
+    run_metrics = main(
+        comapeo=comapeoserver_with_failing_attachments.comapeo_server,
+        comapeo_project_blocklist=comapeoserver_with_failing_attachments.comapeo_project_blocklist,
+        db=pg_database,
+        db_table_prefix="comapeo",
+        attachment_root=tmp_path / "datalake",
+        fail_on_missing_attachments=False,
+    )
+
+    project = run_metrics["Forest Expedition"]
+    assert project["attachments_failed"] == 1
+    # The observation with the missing attachment is still written, and counts as new.
+    assert project["new_observations"] == project["observations_fetched"] > 0
+
+
 def test_no_missing_attachments_geojson_when_all_succeed(
     comapeoserver_observations, pg_database, tmp_path
 ):

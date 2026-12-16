@@ -48,6 +48,7 @@ def main(
     db: postgresql,
     db_table_prefix: str = "comapeo",
     attachment_root: str = "/persistent-storage/datalake",
+    fail_on_missing_attachments: bool = True,
 ):
     server_url = comapeo["server_url"]
     access_token = comapeo["access_token"]
@@ -133,6 +134,11 @@ def main(
             f"{total_failed_observations_count} observation(s) affected. "
             f"See *_missing_attachments.geojson files for details."
         )
+        if not fail_on_missing_attachments:
+            # Attachments often lag behind observations on the archive server;
+            # a caller such as a notification flow still needs the result.
+            logger.warning(error_msg)
+            return per_project_stats
         # Include the full report in the exception so callers still get metrics
         # even when we fail the run due to missing attachments.
         error_msg_with_report = (

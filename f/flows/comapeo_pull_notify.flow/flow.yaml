@@ -24,6 +24,9 @@ value:
           attachment_root:
             type: javascript
             expr: flow_input.attachment_root
+          fail_on_missing_attachments:
+            type: static
+            value: false
         is_trigger: false
         path: f/connectors/comapeo/comapeo_pull
       continue_on_error: false

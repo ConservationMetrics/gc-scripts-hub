@@ -14,6 +14,7 @@ schema:
     - db
     - db_table_prefix
     - attachment_root
+    - fail_on_missing_attachments
   properties:
     attachment_root:
       type: string
@@ -23,6 +24,14 @@ schema:
         `{attachment_root}/comapeo/my_mapeo_project/attachments/...`
       default: /persistent-storage/datalake
       originalType: string
+    fail_on_missing_attachments:
+      type: boolean
+      description: >-
+        When true, the run fails if any attachment could not be downloaded,
+        after all data has been written. When false, the run succeeds and
+        reports `attachments_failed` per project, which a flow can use to
+        continue to a notification step.
+      default: true
     comapeo:
       type: object
       description: >-
