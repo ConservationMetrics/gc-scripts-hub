@@ -33,6 +33,8 @@ Change detection alert files are currently stored on GCP in this format:
 
 **Tier 3 alerts:** All of a month's tier 3 (preliminary) alerts come in a single GeoJSON file in the same `vector` directory as that month's alerts. Its name contains `tier3`, e.g. `<territory_name>_tier3_<year>_<month>.geojson` or `alert_<year><month>_tier3_<territory_id>.geojson`. See [Tier 3 alerts](#tier-3-alerts).
 
+**Retroactive alerts:** Alerts from earlier months that the provider circulates later have `RT_` before the alert ID in their filenames, e.g. `RT_<id>.geojson` and `<sat_viz_prefix>_T1_RT_<id>.tif`. See [Retroactive alerts](#retroactive-alerts).
+
 **Metadata:** A single `alerts_tier_history.csv` file at the root of the bucket holds monthly alert counts for all territories. See [Metadata](#metadata).
 
 ### Warehouse
@@ -51,6 +53,11 @@ Currently, we are assuming there to be only four raster images for each change d
     <territory_id>/<year_detec>/<month_detec>/<alert_id>/images/<sat_viz_prefix>_T0_<id>.tif
     <territory_id>/<year_detec>/<month_detec>/<alert_id>/images/<sat_viz_prefix>_T0_<id>.jpg
     ...
+
+A retroactive alert's directory keeps the `RT_` prefix, and its files keep their names:
+
+    <territory_id>/<year_detec>/<month_detec>/RT_<id>/RT_<id>.geojson
+    <territory_id>/<year_detec>/<month_detec>/RT_<id>/images/<sat_viz_prefix>_T0_RT_<id>.tif
 
 WhatsApp notification after new alerts are written is handled by [`twilio_change_detection`](../twilio/README.md). The [Alerts: Download, Post, and Notify](../../flows/alerts_download_post_notify.flow/README.md) flow runs that script after this one.
 
@@ -89,6 +96,19 @@ Tier 3 alerts are preliminary and not yet reviewed, so for now we keep them out 
 - **GeoJSON:** the monthly tier 3 file (any filename containing `tier3`) is downloaded to the warehouse but **not** written to the alerts table.
 - **Images:** tier 3 rasters (any filename containing `tier3`) are not downloaded at all.
 - **Metadata:** rows with a tier of `3`, `3A` or `3B` are dropped from the metadata table and are not used to compute alert statistics (the latest month, total alerts, and alert descriptions).
+
+## Retroactive alerts
+
+The alerts provider sometimes circulates alerts from earlier months after the fact. These retroactive alerts have `RT_` before the alert ID in every filename (GeoJSON and rasters), and they are stored under the month they belong to, not the month they were circulated.
+
+- **Storage:** they are downloaded, converted, and written to the alerts table like any other alert. Their warehouse directory is `RT_<id>` rather than `<id>`.
+- **Statistics and notifications:** they are **not** counted in the alerts statistics, and writing them alone does not make the script return a result. The result, and the WhatsApp message sent from it by the [Alerts: Download, Post, and Notify](../../flows/alerts_download_post_notify.flow/README.md) flow, only report alerts for the latest month.
+
+> [!IMPORTANT]
+>
+> `max_months_lookback` filters files by the year and month directory they are in. With `max_months_lookback` set to `1`, retroactive alerts for any earlier month are never downloaded.
+>
+> When the provider validates a month, it also sends retroactive alerts for the three months before it. For example, when it validates December it also covers September, October and November. The script runs in the month after the one being validated (December's alerts arrive in January), so it has to reach back four months, to September. That is why `max_months_lookback` defaults to `4`, in this script and in the [Alerts: Download, Post, and Notify](../../flows/alerts_download_post_notify.flow/README.md) flow. If the provider changes how far back its retroactive alerts go, change `max_months_lookback` to match.
 
 ## Metadata
 

@@ -92,8 +92,10 @@ schema:
         Maximum number of months to look back when processing alerts. Only
         alerts from the last N months will be downloaded and processed. This
         helps bound memory usage when dealing with large historical datasets. If
-        null or not specified, all historical data will be processed.
-      default: null
+        null, all historical data will be processed. The default of 4 covers
+        the latest month plus the three earlier months the alerts provider
+        sends retroactive (RT_) alerts for.
+      default: 4
     territory_id:
       type: integer
       description: >-
