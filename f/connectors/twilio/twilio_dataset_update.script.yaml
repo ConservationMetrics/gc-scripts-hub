@@ -13,6 +13,7 @@ schema:
     - db
     - data_statistics
     - db_table_name
+    - filter_value
     - bbox
     - instance_slug
     - language
@@ -46,6 +47,15 @@ schema:
       format: dynselect-db_table_name
       nullable: true
       title: Dataset
+    filter_value:
+      type: string
+      description: Optional value of `filter_column` to report on, such as one
+        category. Only records with that value are counted, and no message is
+        sent when there are none. Matched ignoring case. Requires
+        `data_statistics.list_of_values` to map each value to its count.
+      default: null
+      nullable: true
+      originalType: string
     instance_slug:
       type: string
       description: The slug for the instance, used to construct the map link. The link

@@ -5,6 +5,7 @@ import types
 import pytest
 
 from f.connectors.twilio.twilio_dataset_update import (
+    apply_filter_value,
     build_dataset_update_message,
     main,
 )
@@ -170,3 +171,54 @@ def test_language_translates_area_and_link():
 def test_unknown_language_raises():
     with pytest.raises(ValueError, match="language must be one of"):
         build_dataset_update_message({"new_records": 1}, "table_a", language="French")
+
+
+_CATEGORY_COUNTS = {
+    "new_records": 4,
+    "data_type": "CoMapeo observations",
+    "filter_column": "category",
+    "list_of_values": {"Camp": 3, "Water Source": 1},
+}
+
+
+def test_counts_by_value_list_the_values():
+    assert build_dataset_update_message(_CATEGORY_COUNTS, "table_a") == (
+        "4 new CoMapeo observations were written to *table_a*. "
+        "Category: Camp, Water Source."
+    )
+
+
+@pytest.mark.parametrize("filter_value", ["Camp", " camp "])
+def test_filter_value_reports_only_that_value(monkeypatch, filter_value):
+    sent = _install_twilio(monkeypatch)
+
+    message = main(
+        data_statistics=_CATEGORY_COUNTS,
+        db_table_name="table_a",
+        twilio_message_template=_TEMPLATE,
+        filter_value=filter_value,
+    )
+
+    assert message == (
+        "3 new CoMapeo observations were written to *table_a*. Category: Camp."
+    )
+    assert len(sent) == 1
+
+
+def test_filter_value_without_new_records_skips_send(monkeypatch):
+    sent = _install_twilio(monkeypatch)
+
+    message = main(
+        data_statistics=_CATEGORY_COUNTS,
+        db_table_name="table_a",
+        twilio_message_template=_TEMPLATE,
+        filter_value="Threat",
+    )
+
+    assert message is None
+    assert sent == []
+
+
+def test_filter_value_needs_counts():
+    with pytest.raises(TypeError, match="filter_value"):
+        apply_filter_value({"new_records": 2, "list_of_values": ["Camp"]}, "Camp")

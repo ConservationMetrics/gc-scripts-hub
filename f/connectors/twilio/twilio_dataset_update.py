@@ -105,7 +105,8 @@ def _plain(value) -> str | None:
 
 
 def _format_values(list_of_values) -> str | None:
-    if isinstance(list_of_values, (list, tuple)):
+    # A dict maps each value to its count; the message lists the values.
+    if isinstance(list_of_values, (list, tuple, dict)):
         parts = [text for item in list_of_values if (text := _plain(item))]
         return ", ".join(parts) or None
     return _plain(list_of_values)
@@ -136,6 +137,28 @@ def _phrases(language: str | None) -> dict[str, str]:
         choices = ", ".join(_PHRASES)
         raise ValueError(f"language must be one of: {choices}.")
     return phrases
+
+
+def apply_filter_value(data_statistics: dict, filter_value: str | None) -> dict:
+    """Narrow ``data_statistics`` to the records with one value of ``filter_column``.
+
+    ``list_of_values`` must map each value to its count. The value is matched
+    ignoring case and surrounding spaces. ``new_records`` becomes that value's
+    count, or 0 when no new records have it.
+    """
+    wanted = _plain(filter_value)
+    if wanted is None:
+        return data_statistics
+    counts = data_statistics.get("list_of_values")
+    if not isinstance(counts, dict):
+        raise TypeError(
+            "filter_value needs data_statistics.list_of_values to map each value "
+            "to its count."
+        )
+    for value, count in counts.items():
+        if (_plain(value) or "").casefold() == wanted.casefold():
+            return {**data_statistics, "new_records": count, "list_of_values": [value]}
+    return {**data_statistics, "new_records": 0, "list_of_values": [wanted]}
 
 
 def build_dataset_update_message(
@@ -189,11 +212,13 @@ def main(
     instance_slug: str | None = None,
     bbox: str | list | None = None,
     language: str = "English",
+    filter_value: str | None = None,
 ):
     if isinstance(db, dict):
         db_table_name = resolve_db_table_name(
             db, USE_EXISTING_DATASET, selected_table=db_table_name
         )
+    data_statistics = apply_filter_value(data_statistics, filter_value)
     if data_statistics.get("new_records") == 0:
         logger.info("No new records to report. Skipping Twilio message.")
         return None

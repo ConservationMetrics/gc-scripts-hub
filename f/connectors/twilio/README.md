@@ -73,9 +73,11 @@ English, with a bounding box:
 
 - `new_records` is required. A value of `0` skips the send.
 - `data_type` defaults to the translated word for "records".
-- `filter_column` and `list_of_values` add `<filter_column>: <values>`. The first word of `filter_column` is capitalized. If either is missing, that clause is left out. `list_of_values` may be a list or a string.
+- `filter_column` and `list_of_values` add `<filter_column>: <values>`. The first word of `filter_column` is capitalized. If either is missing, that clause is left out. `list_of_values` may be a list, a string, or a mapping of each value to its count, such as `{"Camp": 3, "Water Source": 1}`.
 
 **Dataset** (`db_table_name`) is an existing public table on `db`. The picker omits connector sidecar tables (`__columns`, `__labels`, `__metadata`). The message and the map link both use that table.
+
+**`filter_value`** is optional, such as one CoMapeo category. When set, `list_of_values` must map values to counts. The message reports only the records with that value, and nothing is sent when there are none. The value is matched ignoring case.
 
 **`bbox`** is optional, as `[[west, south], [east, north]]` or that value as JSON. When set, the first sentence uses the area-of-interest wording for `language`. When omitted, the sentence only says the records were written.
 
