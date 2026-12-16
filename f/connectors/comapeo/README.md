@@ -18,6 +18,22 @@ The connector only removes a warehouse row when the server marks its `docId` as 
 
 **Icons:** icons for each preset will be stored in the following directory schema: `{attachment_root}/comapeo/{project_name}/icons/...`
 
+**Returned values:** the script returns a summary per project, so that a flow can act on what was written (e.g. send a notification):
+
+```json
+{
+  "My Mapeo Project": {
+    "observations_fetched": 3,
+    "attachments_failed": 0,
+    "db_table_name": "comapeo_my_mapeo_project_observations",
+    "new_observations": 2,
+    "new_observations_by_category": { "Camp": 1, "Water Source": 1 }
+  }
+}
+```
+
+`new_observations` counts observations written to the warehouse for the first time in this run. Observations already in the table are not counted, even if they were edited. An observation that was deleted and then restored is written again, so it counts as new. Observations without a category count toward `new_observations` but are left out of `new_observations_by_category`.
+
 ## Endpoints
 
 The request header must include an access token in the format: 

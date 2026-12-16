@@ -860,6 +860,10 @@ def test_script_e2e(comapeoserver_observations, pg_database, tmp_path):
         "Forest Expedition": {
             "observations_fetched": 3,
             "attachments_failed": 0,
+            "db_table_name": "comapeo_forest_expedition_observations",
+            "new_observations": 3,
+            # The third observation's preset is not on the server, so it has no category.
+            "new_observations_by_category": {"Camp": 1, "Water Source": 1},
         }
     }
 
@@ -1156,6 +1160,10 @@ def test_no_missing_attachments_geojson_when_all_succeed(
         "Forest Expedition": {
             "observations_fetched": 3,
             "attachments_failed": 0,
+            "db_table_name": "comapeo_forest_expedition_observations",
+            "new_observations": 3,
+            # The third observation's preset is not on the server, so it has no category.
+            "new_observations_by_category": {"Camp": 1, "Water Source": 1},
         }
     }
 

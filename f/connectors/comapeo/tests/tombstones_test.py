@@ -110,6 +110,21 @@ def test_deletion_restore_and_replay(pull, tmp_path, pg_database, caplog):
         assert feature_ids(directory / f"workshop_{kind}.geojson") == ["training"]
 
 
+def test_new_observations_count_only_first_writes(pull):
+    def new_observations(observations):
+        return pull(observations)["Workshop"]["new_observations"]
+
+    assert new_observations([{"docId": "a"}, {"docId": "b"}]) == 2
+    # Re-fetching the same observations is not new, even when one was edited.
+    edited = {"docId": "a", "tags": {"notes": "edited"}}
+    assert new_observations([edited, {"docId": "b"}]) == 0
+    assert new_observations([{"docId": "a"}, {"docId": "b"}, {"docId": "c"}]) == 1
+    assert new_observations([]) == 0
+    # A restored observation is written again, so it counts as new.
+    assert new_observations([{"docId": "a", "deleted": True}]) == 0
+    assert new_observations([{"docId": "a"}]) == 1
+
+
 @pytest.mark.parametrize(
     ("observations", "track_status", "error"),
     [

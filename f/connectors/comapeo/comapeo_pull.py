@@ -85,30 +85,47 @@ def main(
         f"Downloaded CoMapeo data for {len(comapeo_projects_geojson)} project data types. Saving data..."
     )
 
+    # comapeo_projects_geojson is keyed by sanitized project name; per_project_stats by the original.
+    project_names = {
+        normalize_identifier(project["project_name"]): project["project_name"]
+        for project in comapeo_projects
+    }
+
     for (project_name, data_type), (
         features,
         deleted_ids,
     ) in comapeo_projects_geojson.items():
-        if not features:
-            continue
         stem = f"{project_name}_{data_type}"
-        table_name = f"{db_table_prefix}_{stem}"
-        storage_path = Path(attachment_root) / db_table_prefix / project_name
-        active_features = [
-            feature for feature in features if feature["id"] not in deleted_ids
-        ]
-        save_data_to_file(
-            {"type": "FeatureCollection", "features": active_features},
-            stem,
-            storage_path,
-            file_type="geojson",
-            allow_empty_geojson=bool(deleted_ids),
-        )
+        writer = StructuredDBWriter(conninfo(db), f"{db_table_prefix}_{stem}")
+        new_features = []
+        if features:
+            storage_path = Path(attachment_root) / db_table_prefix / project_name
+            active_features = [
+                feature for feature in features if feature["id"] not in deleted_ids
+            ]
+            save_data_to_file(
+                {"type": "FeatureCollection", "features": active_features},
+                stem,
+                storage_path,
+                file_type="geojson",
+                allow_empty_geojson=bool(deleted_ids),
+            )
 
-        writer = StructuredDBWriter(conninfo(db), table_name)
-        if active_features:
-            writer.handle_output(transform_geojson_features(active_features))
-        writer.delete_by_ids(list(deleted_ids))
+            if active_features:
+                writer.handle_output(transform_geojson_features(active_features))
+                inserted_ids = set(writer.inserted_ids)
+                new_features = [
+                    feature
+                    for feature in active_features
+                    if str(feature["id"]) in inserted_ids
+                ]
+            writer.delete_by_ids(list(deleted_ids))
+
+        if data_type == "observations":
+            per_project_stats[project_names[project_name]].update(
+                db_table_name=writer.table_name,
+                **summarize_new_observations(new_features),
+            )
 
     if stats["attachment_failed"] > 0:
         error_msg = (
@@ -988,6 +1005,23 @@ def save_missing_attachments_geojson(
     )
 
     return len(failed_observations_info)
+
+
+def summarize_new_observations(new_features):
+    """Count observations newly written to the warehouse, in total and per category.
+
+    Observations without a category are counted in the total but not in the
+    per-category breakdown.
+    """
+    categories = Counter(
+        feature["properties"]["category"]
+        for feature in new_features
+        if feature["properties"].get("category")
+    )
+    return {
+        "new_observations": len(new_features),
+        "new_observations_by_category": dict(categories),
+    }
 
 
 def get_deleted_ids(records, stem):
