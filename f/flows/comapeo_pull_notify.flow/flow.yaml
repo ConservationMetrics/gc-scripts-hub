@@ -47,7 +47,7 @@ value:
                 }
                 return {
                   new_records: stats.new_observations,
-                  data_type: flow_input.data_type,
+                  data_type: "observations",
                   filter_column: flow_input.category ? "category" : "categories",
                   list_of_values: stats.new_observations_by_category,
                 };
@@ -83,7 +83,6 @@ schema:
     - attachment_root
     - comapeo_project_name
     - category
-    - data_type
     - instance_slug
     - language
     - twilio_message_template
@@ -139,14 +138,6 @@ schema:
         observation triggers a message.
       default: null
       nullable: true
-      originalType: string
-    data_type:
-      type: string
-      description: >-
-        What the message calls the records, as in "3 new <data_type> were
-        written to ...". It is not translated, so set it in the message
-        language.
-      default: CoMapeo observations
       originalType: string
     instance_slug:
       type: string

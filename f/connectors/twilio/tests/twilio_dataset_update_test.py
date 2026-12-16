@@ -222,3 +222,83 @@ def test_filter_value_without_new_records_skips_send(monkeypatch):
 def test_filter_value_needs_counts():
     with pytest.raises(TypeError, match="filter_value"):
         apply_filter_value({"new_records": 2, "list_of_values": ["Camp"]}, "Camp")
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        (
+            "English",
+            "2 new observations were written to *table_a*. Categories: Camp, Río. "
+            "View them here: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Español",
+            "2 observaciones nuevas fueron escritas en *table_a*. "
+            "Categorías: Camp, Río. "
+            "Consúltalas aquí: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Português",
+            "2 observações novas foram escritas em *table_a*. Categorias: Camp, Río. "
+            "Veja-as aqui: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Nederlands",
+            "2 nieuwe waarnemingen zijn weggeschreven naar *table_a*. "
+            "Categorieën: Camp, Río. "
+            "Bekijk ze hier: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Swahili",
+            "2 rekodi mpya za uchunguzi zimeandikwa kwenye *table_a*. "
+            "Kategoria: Camp, Río. "
+            "Zitazame hapa: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Thai",
+            "2 การสังเกต ใหม่ถูกเขียนลงใน *table_a*. หมวดหมู่: Camp, Río. "
+            "ดูได้ที่นี่: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+    ],
+)
+def test_observations_and_categories_are_translated(language, expected):
+    statistics = {
+        "new_records": 2,
+        "data_type": "observations",
+        "filter_column": "categories",
+        "list_of_values": {"Camp": 1, "Río": 1},
+    }
+    message = build_dataset_update_message(
+        statistics, "table_a", instance_slug="springfield", language=language
+    )
+    assert message == expected
+
+
+def test_observations_area_sentence_agrees():
+    message = build_dataset_update_message(
+        {"new_records": 2, "data_type": "Observations"},
+        "table_a",
+        bbox=[[-61.8, 17.3], [-61.5, 17.6]],
+        language="Español",
+    )
+    assert message == (
+        "2 observaciones nuevas fueron detectadas dentro de un área de interés de "
+        "[[-61.8, 17.3], [-61.5, 17.6]] y escritas en *table_a*."
+    )
+
+
+def test_unknown_data_type_and_column_pass_through():
+    message = build_dataset_update_message(
+        {
+            "new_records": 2,
+            "data_type": "envíos",
+            "filter_column": "tipo de amenaza",
+            "list_of_values": ["minería"],
+        },
+        "table_a",
+        language="Español",
+    )
+    assert message == (
+        "2 envíos nuevos fueron escritos en *table_a*. Tipo de amenaza: minería."
+    )

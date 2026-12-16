@@ -8,13 +8,19 @@ This flow connects two scripts:
 The fetch step writes all CoMapeo projects to the warehouse, as the script does when it runs on its own. The notify step then sends a WhatsApp message about one project, named in `comapeo_project_name`, when new observations were written for it:
 
 ```
-3 new CoMapeo observations were written to *comapeo_my_mapeo_project_observations*. Categories: Camp, Water Source. View them here: https://explorer.springfield.guardianconnector.net/map/comapeo_my_mapeo_project_observations
+3 new observations were written to *comapeo_my_mapeo_project_observations*. Categories: Camp, Water Source. View them here: https://explorer.springfield.guardianconnector.net/map/comapeo_my_mapeo_project_observations
 ```
 
 With `category` set to `Camp`:
 
 ```
-1 new CoMapeo observations were written to *comapeo_my_mapeo_project_observations*. Category: Camp. View them here: https://explorer.springfield.guardianconnector.net/map/comapeo_my_mapeo_project_observations
+1 new observations were written to *comapeo_my_mapeo_project_observations*. Category: Camp. View them here: https://explorer.springfield.guardianconnector.net/map/comapeo_my_mapeo_project_observations
+```
+
+With `language` set to `Español`:
+
+```
+3 observaciones nuevas fueron escritas en *comapeo_my_mapeo_project_observations*. Categorías: Camp, Water Source. Consúltalas aquí: https://explorer.springfield.guardianconnector.net/map/comapeo_my_mapeo_project_observations
 ```
 
 An observation is new the first time it is written to the warehouse. Observations fetched again on later runs, including edited ones, do not trigger a message. See [Returned values](../../connectors/comapeo/README.md) for how new observations are counted.
@@ -34,8 +40,8 @@ The fetch inputs (`comapeo`, `comapeo_project_blocklist`, `db`, `db_table_prefix
 
 **`category`** is optional, such as `Threat`. When set, a message is sent only when new observations in that category were written, and it counts only those. It is matched ignoring case. Observations without a category never match.
 
-**`data_type`** is what the message calls the records, `CoMapeo observations` by default. It is not translated, so set it in the language of the message. The words "category" and "categories" are not translated either.
+**`language`** sets the language of the message, including the words "observations" and "categories". See the [Twilio README](../../connectors/twilio/README.md#twilio_dataset_update-notify-of-new-dataset-records) for the languages available. Category names are shown as they are named in the CoMapeo project.
 
-**`instance_slug`** and **`language`** are passed to the Twilio script. Without `instance_slug`, the message has no map link.
+**`instance_slug`** is passed to the Twilio script. Without it, the message has no map link.
 
 **`twilio_message_template`** is a Twilio resource whose content template body is `{{1}}`. It must not be the template used for change detection alerts. See the [Twilio README](../../connectors/twilio/README.md#twilio_dataset_update-notify-of-new-dataset-records).

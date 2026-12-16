@@ -29,60 +29,111 @@ class twilio_message_template(TypedDict):
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Fixed wording only. Caller-supplied data_type, column names, and values pass through as given.
+# Fixed wording. "written", "area", and "view" fit any data_type word. Known
+# data types ("records", "observations") have their own word in each language,
+# and their own sentences where the defaults would not agree with that word
+# (e.g. Spanish "observaciones nuevas fueron escritas"). Any other data_type,
+# and any filter_column without a label here, pass through as given.
 _PHRASES = {
     "English": {
-        "records": "records",
         "written": "{count} new {data_type} were written to {table}.",
         "area": (
             "{count} new {data_type} were detected within an area of interest "
             "of {area} and written to {table}."
         ),
         "view": "View them here: {url}",
+        "data_types": {
+            "records": {"data_type": "records"},
+            "observations": {"data_type": "observations"},
+        },
+        "labels": {"category": "category", "categories": "categories"},
     },
     "Español": {
-        "records": "registros",
         "written": "{count} {data_type} nuevos fueron escritos en {table}.",
         "area": (
             "{count} {data_type} nuevos fueron detectados dentro de un área de "
             "interés de {area} y escritos en {table}."
         ),
         "view": "Consúltalos aquí: {url}",
+        "data_types": {
+            "records": {"data_type": "registros"},
+            "observations": {
+                "data_type": "observaciones",
+                "written": "{count} {data_type} nuevas fueron escritas en {table}.",
+                "area": (
+                    "{count} {data_type} nuevas fueron detectadas dentro de un "
+                    "área de interés de {area} y escritas en {table}."
+                ),
+                "view": "Consúltalas aquí: {url}",
+            },
+        },
+        "labels": {"category": "categoría", "categories": "categorías"},
     },
     "Português": {
-        "records": "registros",
         "written": "{count} {data_type} novos foram escritos em {table}.",
         "area": (
             "{count} {data_type} novos foram detectados dentro de uma área de "
             "interesse de {area} e escritos em {table}."
         ),
         "view": "Veja-os aqui: {url}",
+        "data_types": {
+            "records": {"data_type": "registros"},
+            "observations": {
+                "data_type": "observações",
+                "written": "{count} {data_type} novas foram escritas em {table}.",
+                "area": (
+                    "{count} {data_type} novas foram detectadas dentro de uma "
+                    "área de interesse de {area} e escritas em {table}."
+                ),
+                "view": "Veja-as aqui: {url}",
+            },
+        },
+        "labels": {"category": "categoria", "categories": "categorias"},
     },
     "Nederlands": {
-        "records": "registraties",
         "written": "{count} nieuwe {data_type} zijn weggeschreven naar {table}.",
         "area": (
             "{count} nieuwe {data_type} zijn gedetecteerd binnen een "
             "interessegebied van {area} en weggeschreven naar {table}."
         ),
         "view": "Bekijk ze hier: {url}",
+        "data_types": {
+            "records": {"data_type": "registraties"},
+            "observations": {"data_type": "waarnemingen"},
+        },
+        "labels": {"category": "categorie", "categories": "categorieën"},
     },
     "Swahili": {
-        "records": "rekodi",
         "written": "{count} {data_type} mpya zimeandikwa kwenye {table}.",
         "area": (
             "{count} {data_type} mpya zimegunduliwa ndani ya eneo la maslahi "
             "la {area} na kuandikwa kwenye {table}."
         ),
         "view": "Zitazame hapa: {url}",
+        "data_types": {
+            "records": {"data_type": "rekodi"},
+            "observations": {
+                "data_type": "rekodi za uchunguzi",
+                "written": "{count} rekodi mpya za uchunguzi zimeandikwa kwenye {table}.",
+                "area": (
+                    "{count} rekodi mpya za uchunguzi zimegunduliwa ndani ya eneo "
+                    "la maslahi la {area} na kuandikwa kwenye {table}."
+                ),
+            },
+        },
+        "labels": {"category": "kategoria", "categories": "kategoria"},
     },
     "Thai": {
-        "records": "รายการ",
         "written": "{count} {data_type} ใหม่ถูกเขียนลงใน {table}.",
         "area": (
             "{count} {data_type} ใหม่ถูกตรวจพบในพื้นที่ที่สนใจ {area} และถูกเขียนลงใน {table}."
         ),
         "view": "ดูได้ที่นี่: {url}",
+        "data_types": {
+            "records": {"data_type": "รายการ"},
+            "observations": {"data_type": "การสังเกต"},
+        },
+        "labels": {"category": "หมวดหมู่", "categories": "หมวดหมู่"},
     },
 }
 
@@ -170,11 +221,13 @@ def build_dataset_update_message(
 ) -> str:
     """Build the WhatsApp body for one dataset write.
 
-    The Twilio content template is ``{{1}}`` plus a fixed footer. This function
-    fills ``{{1}}``. Optional clauses are left out here. ``language`` selects
-    the fixed wording. A missing ``data_type`` uses that language's word for
-    "records". ``filter_column`` and ``list_of_values`` are included only when
-    both are set. The map link is included only when ``instance_slug`` is set.
+    The Twilio content template body is ``{{1}}``; this function fills it.
+    Optional clauses are left out here. ``language`` selects the wording.
+    ``data_type`` "records" (the default) and "observations", and
+    ``filter_column`` "category" and "categories", are translated; other
+    values pass through as given. ``filter_column`` and ``list_of_values`` are
+    included only when both are set. The map link is included only when
+    ``instance_slug`` is set.
     ``bbox`` switches the first sentence to the area-of-interest form.
     """
     new_records = data_statistics.get("new_records")
@@ -182,25 +235,28 @@ def build_dataset_update_message(
         raise ValueError("data_statistics.new_records is required.")
 
     phrases = _phrases(language)
-    data_type = _plain(data_statistics.get("data_type")) or phrases["records"]
+    data_type = _plain(data_statistics.get("data_type")) or "records"
+    known = phrases["data_types"].get(data_type.casefold())
+    wording = {**phrases, **known} if known else {**phrases, "data_type": data_type}
     area = _format_bbox(bbox)
     fields = {
         "count": new_records,
-        "data_type": data_type,
+        "data_type": wording["data_type"],
         "table": f"*{db_table_name}*",
         "area": area,
     }
-    message = phrases["area" if area else "written"].format(**fields)
+    message = wording["area" if area else "written"].format(**fields)
 
     filter_column = _plain(data_statistics.get("filter_column"))
     values = _format_values(data_statistics.get("list_of_values"))
     if filter_column and values:
-        message += f" {_initcap_first_word(filter_column)}: {values}."
+        label = phrases["labels"].get(filter_column.casefold(), filter_column)
+        message += f" {_initcap_first_word(label)}: {values}."
 
     slug = _plain(instance_slug)
     if slug:
         url = f"https://explorer.{slug}.guardianconnector.net/map/{db_table_name}"
-        message += f" {phrases['view'].format(url=url)}"
+        message += f" {wording['view'].format(url=url)}"
     return message
 
 

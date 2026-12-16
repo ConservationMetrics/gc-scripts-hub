@@ -41,7 +41,14 @@ Translations are available in English, Dutch, Portuguese, and Spanish. Each lang
 
 This script sends a WhatsApp message when an upstream connector adds new rows to a dataset. The [CoMapeo: Fetch Observations and Notify](../../flows/comapeo_pull_notify.flow/README.md) flow runs it after new CoMapeo observations are written. A GeoJSON boundary filter can call it too. Any spatial filtering happens upstream: the filter counts intersecting features and passes the count to this script, which formats and sends the message. No message is sent when the count is 0.
 
-The Twilio content template body is `{{1}}`. The script fills `{{1}}` and leaves out empty clauses. `language` selects the fixed wording: English, Español, Português, Nederlands, Swahili, or Thai. `data_type`, `filter_column`, and `list_of_values` are included as given. When `data_type` is omitted, the script uses that language's word for "records".
+The Twilio content template body is `{{1}}`. The script fills `{{1}}` and leaves out empty clauses. Because the whole sentence is filled in here rather than in Twilio, one approved template serves every language. `language` selects the wording: English, Español, Português, Nederlands, Swahili, or Thai.
+
+The script translates these `data_statistics` words:
+
+- `data_type` `records` (the default) and `observations`. Each has its own sentences where a language needs them, so the words agree. For example, Spanish uses "observaciones nuevas fueron escritas" but "registros nuevos fueron escritos".
+- `filter_column` `category` and `categories`.
+
+Any other `data_type` or `filter_column` is included as given, in the default sentence for that language, so pass it in the message language. Spanish and Portuguese then use masculine forms. `list_of_values` is always included as given.
 
 Raw message body, no values filled in:
 
@@ -52,13 +59,13 @@ Raw message body, no values filled in:
 English, without a boundary:
 
 ```
-20 new CoMapeo observations were written to *comapeo_my_data*. Categories: animals, historical places, trees. View them here: https://explorer.springfield.guardianconnector.net/map/comapeo_my_data
+20 new observations were written to *comapeo_my_data*. Categories: animals, historical places, trees. View them here: https://explorer.springfield.guardianconnector.net/map/comapeo_my_data
 ```
 
-Español, same CoMapeo inputs:
+Español, same inputs (`data_type` `observations`, `filter_column` `categories`):
 
 ```
-20 CoMapeo observations nuevos fueron escritos en *comapeo_my_data*. Categories: animals, historical places, trees. Consúltalos aquí: https://explorer.springfield.guardianconnector.net/map/comapeo_my_data
+20 observaciones nuevas fueron escritas en *comapeo_my_data*. Categorías: animals, historical places, trees. Consúltalas aquí: https://explorer.springfield.guardianconnector.net/map/comapeo_my_data
 ```
 
 English, with a bounding box:
@@ -72,8 +79,8 @@ English, with a bounding box:
 **`data_statistics`** is the write summary from the upstream script:
 
 - `new_records` is required. A value of `0` skips the send.
-- `data_type` defaults to the translated word for "records".
-- `filter_column` and `list_of_values` add `<filter_column>: <values>`. The first word of `filter_column` is capitalized. If either is missing, that clause is left out. `list_of_values` may be a list, a string, or a mapping of each value to its count, such as `{"Camp": 3, "Water Source": 1}`.
+- `data_type` defaults to `records`. `records` and `observations` are translated; see above.
+- `filter_column` and `list_of_values` add `<filter_column>: <values>`. `category` and `categories` are translated. The first word of `filter_column` is capitalized. If either is missing, that clause is left out. `list_of_values` may be a list, a string, or a mapping of each value to its count, such as `{"Camp": 3, "Water Source": 1}`.
 
 **Dataset** (`db_table_name`) is an existing public table on `db`. The picker omits connector sidecar tables (`__columns`, `__labels`, `__metadata`). The message and the map link both use that table.
 
