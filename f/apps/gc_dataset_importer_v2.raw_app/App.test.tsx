@@ -376,7 +376,7 @@ describe("Dataset importer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
     expect(screen.getByText(/Supported formats:/)).toHaveTextContent(
-      "Supported formats: csv, geojson, gpx, gpkg, json, kml, zip, xls, xlsx, xml. Maximum source size: 25 MiB. GeoPackages must contain one spatial layer.",
+      "Supported formats: csv, geojson, gpx, gpkg, json, kml, kmz, zip, xls, xlsx, xml. Maximum source size: 25 MiB. GeoPackages must contain one spatial layer.",
     );
   });
 

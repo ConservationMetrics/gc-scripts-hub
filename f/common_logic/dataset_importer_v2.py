@@ -529,7 +529,7 @@ def _extract_member(archive, member, destination):
     return target
 
 
-def _parse_zip(contents):
+def _parse_zip(contents, *, kmz=False):
     archive, members = _safe_archive_members(contents)
     with archive, TemporaryDirectory() as directory:
         # Validate every member before discarding operating-system metadata.
@@ -546,6 +546,12 @@ def _parse_zip(contents):
             )
         destination = Path(directory)
         suffixes = [Path(member.filename).suffix.lower() for member in members]
+        if kmz:
+            # KMZ may include images and other resources alongside its KML document.
+            if suffixes.count(".kml") != 1:
+                raise ImportValidationError("A KMZ must contain exactly one KML file.")
+            document = members[suffixes.index(".kml")]
+            return _parse_converted_paths([_extract_member(archive, document, destination)])
         if ".shp" in suffixes:
             if any(suffix not in SHAPEFILE_EXTENSIONS for suffix in suffixes):
                 raise ImportValidationError(
@@ -603,8 +609,8 @@ def _parse_path(path):
 
 def _parse_source(name, contents):
     suffix = Path(name).suffix.lower()
-    if suffix == ".zip":
-        return _parse_zip(contents)
+    if suffix in {".zip", ".kmz"}:
+        return _parse_zip(contents, kmz=suffix == ".kmz")
     if suffix not in SUPPORTED_EXTENSIONS:
         raise ImportValidationError("The uploaded file type is not supported.")
     with TemporaryDirectory() as directory:
