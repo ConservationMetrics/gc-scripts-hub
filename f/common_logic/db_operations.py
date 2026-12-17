@@ -22,28 +22,6 @@ logger = logging.getLogger(__name__)
 postgresql = dict
 
 
-def _normalize_value_for_comparison(value):
-    """
-    Normalize a value for comparison between new data and existing database rows.
-
-    Treats empty strings as None (NULL) to match how StructuredDBWriter stores values.
-    Converts all non-None, non-empty values to strings for consistent comparison.
-
-    Parameters
-    ----------
-    value : any
-        The value to normalize.
-
-    Returns
-    -------
-    str or None
-        The normalized value as a string, or None if the value is None or empty string.
-    """
-    if value is None or value == "":
-        return None
-    return str(value)
-
-
 def conninfo(db: postgresql):
     """Convert a `postgresql` Windmill Resources to psycopg3-style connection string"""
     # password is optional
@@ -57,15 +35,48 @@ def column_mapping_table_name(table_name):
     return f"{table_name[:54]}__columns"
 
 
+def fetch_table_columns(cursor, table_name, *, schema=None):
+    """Return column names and types in table order using the caller's transaction."""
+    query = "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = %s"
+    params = (table_name,)
+    if schema is not None:
+        query += " AND table_schema = %s"
+        params += (schema,)
+    cursor.execute(query + " ORDER BY ordinal_position", params)
+    return dict(cursor.fetchall())
+
+
+def _table_identifier(table_name, schema):
+    return sql.Identifier(schema, table_name) if schema else sql.Identifier(table_name)
+
+
+def fetch_column_mappings(cursor, table_name, *, schema=None):
+    """Keep duplicate rows visible so callers can detect conflicting mappings."""
+    cursor.execute(
+        sql.SQL("SELECT original_column, sql_column FROM {}").format(
+            _table_identifier(table_name, schema)
+        )
+    )
+    return cursor.fetchall()
+
+
+def insert_column_mapping(cursor, table_name, original, stored, *, schema=None):
+    """Leave locking and conflict handling to the writer."""
+    cursor.execute(
+        sql.SQL("INSERT INTO {} (original_column, sql_column) VALUES (%s, %s)").format(
+            _table_identifier(table_name, schema)
+        ),
+        (original, stored),
+    )
+
+
 def ensure_column_mapping_table(cursor, table_name, schema=None, upgrade_types=False):
     """Create a warehouse-compatible column mapping table if it is absent.
 
     The caller owns the connection and transaction so this helper is safe for
     both the legacy autocommit writer and transactional import strategies.
     """
-    identifier = (
-        sql.Identifier(schema, table_name) if schema else sql.Identifier(table_name)
-    )
+    identifier = _table_identifier(table_name, schema)
     cursor.execute(
         sql.SQL(
             """CREATE TABLE IF NOT EXISTS {} (
@@ -327,203 +338,6 @@ def truncate_table(
             return True
 
 
-def summarize_new_rows_updates_and_columns(
-    db: postgresql,
-    table_name: str,
-    new_data: list[dict],
-    primary_key: str = "_id",
-    str_replace: list[tuple[str, str]] = None,
-    reverse_properties_separated_by: str = None,
-    sep_policy: str = "remove",
-):
-    """
-    Compare uploaded dataset against existing table to determine impact.
-
-    IMPORTANT: This function must stay in sync with StructuredDBWriter behavior.
-    When calling this function, pass the same str_replace and reverse_properties_separated_by
-    parameters that you intend to use when creating the StructuredDBWriter instance.
-
-    Value comparison uses _normalize_value_for_comparison() to match how StructuredDBWriter
-    stores values (empty strings treated as NULL).
-
-    Parameters
-    ----------
-    db : postgresql
-        Database connection dictionary.
-    table_name : str
-        Name of the existing table to compare against.
-    new_data : list[dict]
-        List of dictionaries representing the new data rows to be imported.
-    primary_key : str, optional
-        Column name to use as primary key for identifying updates (default: "_id").
-    str_replace : list of tuple, optional
-        List of (old, new) strings to apply during column name sanitization.
-        Must match the StructuredDBWriter settings. Defaults to [("/", "__"), ("$", "__")].
-    reverse_properties_separated_by : str or None, optional
-        If provided, splits keys on this character, reverses segments, and rejoins.
-        Must match the StructuredDBWriter settings. Defaults to None.
-    sep_policy : str, optional
-        Column-name separator policy for ``sanitize_sql_message``. Must match
-        StructuredDBWriter. Defaults to ``"remove"``.
-
-    Returns
-    -------
-    tuple[int, int, int]
-        A tuple containing:
-        - new_rows : Number of rows that would be inserted (new primary keys)
-        - updates : Number of existing rows that would be updated (changed values)
-        - new_columns : Number of new columns that would be added to the table
-    """
-    # Apply same defaults as StructuredDBWriter to ensure consistency
-    if str_replace is None:
-        str_replace = [("/", "__"), ("$", "__")]
-    if not new_data:
-        return 0, 0, 0
-
-    with connect(conninfo(db), autocommit=True) as conn:
-        with conn.cursor() as cursor:
-            # Get existing columns in the table
-            cursor.execute(
-                """
-                SELECT column_name
-                FROM information_schema.columns
-                WHERE table_name = %s AND table_schema = 'public'
-                """,
-                (table_name,),
-            )
-            existing_columns = {row[0] for row in cursor.fetchall()}
-            logger.info(f"Existing table has {len(existing_columns)} columns")
-
-            # Get all column names from new data
-            # IMPORTANT: Preserve the order of columns as they appear in the first row
-            # because sanitize_sql_message assigns collision suffixes based on iteration order
-            new_data_columns_raw = []
-            seen = set()
-            for row in new_data:
-                for col in row.keys():
-                    if col not in seen:
-                        new_data_columns_raw.append(col)
-                        seen.add(col)
-            logger.info(f"New data has {len(new_data_columns_raw)} columns (raw)")
-
-            # Normalize new data column names using sanitize_sql_message to match
-            # how StructuredDBWriter actually creates columns (with collision handling)
-            # Create a dummy row with all columns to get the normalized column names
-            # Use the first actual row to preserve the original key order
-            dummy_row = new_data[0].copy() if new_data else {}
-            # Add any missing columns from other rows (preserve order)
-            for col in new_data_columns_raw:
-                if col not in dummy_row:
-                    dummy_row[col] = None
-
-            sanitized, column_mapping = sanitize_sql_message(
-                dummy_row,
-                column_renames={},  # Start with empty mappings
-                reverse_properties_separated_by=reverse_properties_separated_by,
-                str_replace=str_replace,
-                maxlen=63,
-                sep_policy=sep_policy,
-            )
-
-            # Extract just the normalized column names (values from column_mapping)
-            new_data_columns_normalized = set(column_mapping.values())
-
-            logger.info(
-                f"New data has {len(new_data_columns_normalized)} columns (normalized)"
-            )
-
-            # Calculate new columns using normalized names
-            new_columns_set = new_data_columns_normalized - existing_columns
-            new_columns = len(new_columns_set)
-
-            if new_columns > 0:
-                logger.info(f"Detected {new_columns} new columns")
-            else:
-                logger.info("No new columns detected")
-
-            # Get existing primary keys and their data
-            # Normalize primary key name to match database
-            normalized_primary_key = normalize_identifier(primary_key)
-
-            if normalized_primary_key in existing_columns:
-                # Fetch only the columns that exist in both datasets for comparison
-                common_columns = existing_columns & new_data_columns_normalized
-                if not common_columns:
-                    # No common columns - all rows are new
-                    return len(new_data), 0, new_columns
-
-                # Build query to fetch existing data
-                column_list = sql.SQL(", ").join(map(sql.Identifier, common_columns))
-                query = sql.SQL("SELECT {columns} FROM {table}").format(
-                    columns=column_list, table=sql.Identifier(table_name)
-                )
-                cursor.execute(query)
-
-                # Use the column_mapping we created earlier (from sanitize_sql_message)
-                # This already has the correct raw -> normalized mappings with collision handling
-                raw_to_normalized = column_mapping
-
-                # Create reverse mapping (normalized to raw) for looking up values in new_data
-                normalized_to_raw = {v: k for k, v in raw_to_normalized.items()}
-
-                # Create lookup of existing rows by primary key
-                existing_rows = {}
-                for row in cursor.fetchall():
-                    row_dict = dict(zip(common_columns, row))
-                    if normalized_primary_key in row_dict:
-                        # Normalize values for comparison using shared logic
-                        normalized = {
-                            k: _normalize_value_for_comparison(v)
-                            for k, v in row_dict.items()
-                        }
-                        existing_rows[str(row_dict[normalized_primary_key])] = (
-                            normalized
-                        )
-
-                # Compare new data against existing
-                new_rows_count = 0
-                updates_count = 0
-
-                for new_row in new_data:
-                    # Get primary key value using raw column name
-                    pk_value = str(new_row.get(primary_key))
-
-                    if pk_value not in existing_rows:
-                        # This is a new row
-                        new_rows_count += 1
-                    else:
-                        # Check if any values differ in common columns
-                        existing_row = existing_rows[pk_value]
-                        has_changes = False
-
-                        for normalized_col in common_columns:
-                            # Map normalized column back to raw column name to get value from new_data
-                            raw_col = normalized_to_raw.get(
-                                normalized_col, normalized_col
-                            )
-                            new_val = new_row.get(raw_col)
-                            existing_val = existing_row.get(normalized_col)
-
-                            # Normalize for comparison using shared logic
-                            new_val_norm = _normalize_value_for_comparison(new_val)
-                            existing_val_norm = _normalize_value_for_comparison(
-                                existing_val
-                            )
-
-                            if new_val_norm != existing_val_norm:
-                                has_changes = True
-                                break
-
-                        if has_changes:
-                            updates_count += 1
-
-                return new_rows_count, updates_count, new_columns
-
-            else:
-                # Primary key doesn't exist in table - all rows are new
-                return len(new_data), 0, new_columns
-
-
 class StructuredDBWriter:
     """
      StructuredDBWriter writes structured or semi-structured data (e.g., form submissions, GeoJSON features)
@@ -622,17 +436,11 @@ class StructuredDBWriter:
     def _inspect_schema(self, pgconn, table_name):
         """Fetches the column names of the given table."""
         with pgconn.cursor() as cursor:
-            cursor.execute(
-                "SELECT column_name FROM information_schema.columns WHERE table_name = %s",
-                (table_name,),
-            )
-            return [row[0] for row in cursor.fetchall()]
+            return list(fetch_table_columns(cursor, table_name))
 
     def _get_existing_mappings(self, pgconn, table_name):
-        """Fetches the current column names of the given form table."""
         with pgconn.cursor() as cursor:
-            cursor.execute(f"SELECT original_column, sql_column FROM {table_name};")
-            return {row[0]: row[1] for row in cursor.fetchall()}
+            return dict(fetch_column_mappings(cursor, table_name))
 
     def _create_missing_mappings(self, pgconn, table_name, missing_columns):
         """Generates and executes SQL statements to add missing mappings to the table.
@@ -643,11 +451,7 @@ class StructuredDBWriter:
         with pgconn.cursor() as cursor:
             for original_column, sql_column in missing_columns.items():
                 try:
-                    query = f"""
-                    INSERT INTO {table_name} (original_column, sql_column)
-                    VALUES ('{original_column}', '{sql_column}');
-                    """
-                    cursor.execute(query)
+                    insert_column_mapping(cursor, table_name, original_column, sql_column)
                 except errors.UniqueViolation:
                     logger.info(
                         f"Skipping insert of mappings into {table_name} due to UniqueViolation, this mapping column has been accounted for already in the past: {sql_column}"
@@ -658,16 +462,6 @@ class StructuredDBWriter:
                         f"An error occurred while creating missing columns {original_column},{sql_column} for {table_name}: {e}"
                     )
                     raise
-
-    def _get_existing_cols(self, pgconn, table_name, columns_table_name):
-        """Fetches the column names of the given table."""
-        with pgconn.cursor() as cursor:
-            ensure_column_mapping_table(cursor, columns_table_name)
-            cursor.execute(
-                "SELECT column_name FROM information_schema.columns WHERE table_name = %s",
-                (table_name,),
-            )
-            return [row[0] for row in cursor.fetchall()]
 
     def _create_missing_fields(self, pgconn, table_name, missing_columns):
         """Generates and executes SQL statements to add missing fields to the table.
@@ -788,15 +582,14 @@ class StructuredDBWriter:
         with self._get_conn() as pgconn:
             if self.use_mapping_table:
                 columns_table_name = column_mapping_table_name(table_name)
-                existing_fields = self._get_existing_cols(
-                    pgconn, table_name, columns_table_name
-                )
+                with pgconn.cursor() as cursor:
+                    ensure_column_mapping_table(cursor, columns_table_name)
                 existing_mappings = self._get_existing_mappings(
                     pgconn, columns_table_name
                 )
             else:
-                existing_fields = self._inspect_schema(pgconn, table_name)
                 existing_mappings = {}
+            existing_fields = self._inspect_schema(pgconn, table_name)
 
             rows = []
             original_to_sql = {}

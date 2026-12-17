@@ -1,4 +1,4 @@
-"""Compare V1's conversion/connector writes with V2's stored warehouse values."""
+"""Compare connector writes with the Dataset Importer using the same source files."""
 
 import base64
 import csv
@@ -49,9 +49,8 @@ def datalake(tmp_path, monkeypatch):
     monkeypatch.setenv("DATASET_IMPORTER_DATALAKE_ROOT", str(tmp_path / "datalake"))
 
 
-def write_v1(db, path, tmp_path):
-    # Reproduce the V1 app's conversion and save steps without optional
-    # source-specific transformations or its persistent-storage UI plumbing.
+def write_with_connectors(db, path, tmp_path):
+    # Exercise shared conversion and connector writes without source-specific transforms.
     paths = [str(path)]
     if path.suffix == ".zip":
         with zipfile.ZipFile(path) as archive:
@@ -112,7 +111,7 @@ def assert_stored_parity(db, nullable_columns=()):
 
 @pytest.mark.parametrize("path", FIXTURES, ids=lambda path: path.name)
 def test_fixture_database_parity(mock_db_dict, mock_db_connection, tmp_path, path):
-    write_v1(mock_db_dict, path, tmp_path)
+    write_with_connectors(mock_db_dict, path, tmp_path)
     staged = stage(mock_db_connection, path)
     review = importer.preview_import(mock_db_connection, staged["import_id"])
     importer.apply_import(mock_db_connection, staged["import_id"], review["preview_id"])
@@ -173,7 +172,7 @@ def scalar_geojson(tmp_path):
 def test_scalar_database_parity(
     mock_db_dict, mock_db_connection, tmp_path, scalar_geojson
 ):
-    write_v1(mock_db_dict, scalar_geojson, tmp_path)
+    write_with_connectors(mock_db_dict, scalar_geojson, tmp_path)
     staged = stage(mock_db_connection, scalar_geojson)
     review = importer.preview_import(mock_db_connection, staged["import_id"])
     importer.apply_import(mock_db_connection, staged["import_id"], review["preview_id"])
@@ -190,11 +189,11 @@ def test_scalar_database_parity(
         ("scalars", ["details"]),
     ],
 )
-def test_v1_rows_match_v2_without_replacement(
+def test_connector_rows_match_imports_without_replacement(
     mock_db_dict, mock_db_connection, tmp_path, scalar_geojson, goal, source, identity
 ):
     path = scalar_geojson if source == "scalars" else ASSETS / source
-    write_v1(mock_db_dict, path, tmp_path)
+    write_with_connectors(mock_db_dict, path, tmp_path)
     before = table_rows(mock_db_connection, "legacy")
     staged = stage(mock_db_connection, path, goal, "legacy")
     review = importer.preview_import(mock_db_connection, staged["import_id"], identity)
