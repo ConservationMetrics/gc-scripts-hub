@@ -9,7 +9,7 @@ On CyberTracker Mobile, it is possible to produce a **Backup** archive for both 
 To create a backup from the mobile app, open the menu and go to **Settings → Data archive → Backup**. You will then be prompted to export a ZIP file. You can save the file to disk, or share via a communications tool like WhatsApp, Signal, or email.
 
 > [!TIP]
-> Once you have the file, you can use the `cybertracker_observations_from_backup.py` script, or the [GC Dataset Importer](https://docs.guardianconnector.net/reference/gc-toolkit/gc-scripts-hub/dataset-importer) to import the data into Guardian Connector.
+> Use `cybertracker_observations_from_backup.py` for the full backup ZIP. For a manual import, extract `data/0.json` and upload that file to the [GC Dataset Importer](https://docs.guardianconnector.net/reference/gc-toolkit/gc-scripts-hub/dataset-importer).
 
 **Dataset** is `use_existing_dataset` or `create_new_dataset` (default). The form shows these as "Use existing dataset" and "Enter dataset name". Entering a name creates the dataset if needed and updates it if it already exists. Existing datasets are chosen from the public tables on `db`. A new dataset name is at most 54 characters and is also the datalake subdirectory.
 
