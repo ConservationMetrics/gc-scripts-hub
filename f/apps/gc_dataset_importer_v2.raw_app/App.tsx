@@ -51,7 +51,6 @@ const acceptedExtensions = [
   "gpkg",
   "json",
   "kml",
-  "kmz",
   "zip",
   "xls",
   "xlsx",

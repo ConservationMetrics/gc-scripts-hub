@@ -1,6 +1,6 @@
 # GC Dataset Importer
 
-The React 19 Windmill app keeps its existing path `f/apps/gc_dataset_importer_v2`.
+React 19 Windmill full-code app for Dataset Importer.
 
 ## Goals
 
@@ -48,28 +48,9 @@ are displayed as returned by the importer.
 ## Supported uploads
 
 - CSV, JSON arrays, GeoJSON, GPX, KML, single-layer GeoPackage, XLS, XLSX
-- KMZ containing one KML document. Embedded images and other resources are ignored during parsing.
 - Shapefile ZIPs and ZIPs containing supported files
 - CyberTracker backup JSON, detected by content
 - SMART patrol XML, detected by namespace
-
-## Moving from the retired importer
-
-Existing datasets need no migration. For a repeat upload, choose **Merge** and
-check the field mappings and counts before confirming. GeoJSON feature IDs
-normally map to `feature_id`. If the old table stored IDs only in its internal
-`_id`, choose another populated, unique field shared with the upload. With
-**Imported records win**, explicit nulls in Shapefiles and GeoPackages can
-clear existing values.
-
-- For tabular points, use `longitude`/`latitude`, `lon`/`lat`, `lng`/`lat`, or
-  `decimalLongitude`/`decimalLatitude`. Rename custom headers before uploading.
-- The source selector is retired. Include `data_source` in the input if needed.
-  Use the KoboToolbox or ODK connector for form-specific geometry and metadata.
-  SMART and CyberTracker files are detected automatically, but manual imports
-  skip the connectors' optional source labels.
-- The archive preserves the original upload. Export the resulting dataset if
-  you need a converted file.
 
 ## Known Limitations
 

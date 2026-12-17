@@ -2373,24 +2373,3 @@ def test_create_append_ignore_incomplete_and_duplicate_identities(
     assert review["added"] == 4
     confirm(mock_db_connection, staged, review)
     assert len(table_rows(mock_db_connection, "identities")) == 4
-
-
-def test_kmz_imports_nested_kml_without_attachments(locusmap_points_kml_file):
-    contents = io.BytesIO()
-    with zipfile.ZipFile(contents, "w") as archive:
-        archive.writestr("images/icon.png", b"icon")
-        archive.write(locusmap_points_kml_file, "map/doc.kml")
-    assert importer._parse_source("map.kmz", contents.getvalue()) == importer._parse_path(
-        locusmap_points_kml_file
-    )
-
-
-@pytest.mark.parametrize("names", [[], ["first.kml", "second.kml"]])
-def test_kmz_requires_one_document(names):
-    contents = io.BytesIO()
-    with zipfile.ZipFile(contents, "w") as archive:
-        archive.writestr("icon.png", b"icon")
-        for name in names:
-            archive.writestr(name, b"")
-    with pytest.raises(ImportValidationError, match="exactly one KML"):
-        importer._parse_source("map.kmz", contents.getvalue())
