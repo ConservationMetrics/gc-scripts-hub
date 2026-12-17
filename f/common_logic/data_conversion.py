@@ -57,7 +57,7 @@ def detect_structured_data_type(file_paths: list[str]) -> str:
     - Tabular formats: csv, xls, xlsx
     - General structured formats: json, cybertracker (CyberTracker session backup JSON)
 
-    Accepts a list of file paths (as i.e. returned by save_uploaded_file_to_temp) to
+    Accepts a list of file paths to
     support multi-file formats like ESRI shapefiles. For single-file
     formats the list will contain one element.
 
@@ -302,7 +302,7 @@ def convert_data(
     Parameters
     ----------
     file_paths : list[str]
-        Paths to the input file(s), as returned by save_uploaded_file_to_temp.
+        Paths to the input file(s).
         For multi-file formats (shapefile), the .shp is located automatically.
     file_format : str
         Validated file format: one of 'csv', 'xlsx', 'xls', 'json',
