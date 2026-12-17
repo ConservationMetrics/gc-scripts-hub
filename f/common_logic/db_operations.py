@@ -35,15 +35,48 @@ def column_mapping_table_name(table_name):
     return f"{table_name[:54]}__columns"
 
 
+def fetch_table_columns(cursor, table_name, *, schema=None):
+    """Return column names and types in table order using the caller's transaction."""
+    query = "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = %s"
+    params = (table_name,)
+    if schema is not None:
+        query += " AND table_schema = %s"
+        params += (schema,)
+    cursor.execute(query + " ORDER BY ordinal_position", params)
+    return dict(cursor.fetchall())
+
+
+def _table_identifier(table_name, schema):
+    return sql.Identifier(schema, table_name) if schema else sql.Identifier(table_name)
+
+
+def fetch_column_mappings(cursor, table_name, *, schema=None):
+    """Keep duplicate rows visible so callers can detect conflicting mappings."""
+    cursor.execute(
+        sql.SQL("SELECT original_column, sql_column FROM {}").format(
+            _table_identifier(table_name, schema)
+        )
+    )
+    return cursor.fetchall()
+
+
+def insert_column_mapping(cursor, table_name, original, stored, *, schema=None):
+    """Leave locking and conflict handling to the writer."""
+    cursor.execute(
+        sql.SQL("INSERT INTO {} (original_column, sql_column) VALUES (%s, %s)").format(
+            _table_identifier(table_name, schema)
+        ),
+        (original, stored),
+    )
+
+
 def ensure_column_mapping_table(cursor, table_name, schema=None, upgrade_types=False):
     """Create a warehouse-compatible column mapping table if it is absent.
 
     The caller owns the connection and transaction so this helper is safe for
     both the legacy autocommit writer and transactional import strategies.
     """
-    identifier = (
-        sql.Identifier(schema, table_name) if schema else sql.Identifier(table_name)
-    )
+    identifier = _table_identifier(table_name, schema)
     cursor.execute(
         sql.SQL(
             """CREATE TABLE IF NOT EXISTS {} (
@@ -403,17 +436,11 @@ class StructuredDBWriter:
     def _inspect_schema(self, pgconn, table_name):
         """Fetches the column names of the given table."""
         with pgconn.cursor() as cursor:
-            cursor.execute(
-                "SELECT column_name FROM information_schema.columns WHERE table_name = %s",
-                (table_name,),
-            )
-            return [row[0] for row in cursor.fetchall()]
+            return list(fetch_table_columns(cursor, table_name))
 
     def _get_existing_mappings(self, pgconn, table_name):
-        """Fetches the current column names of the given form table."""
         with pgconn.cursor() as cursor:
-            cursor.execute(f"SELECT original_column, sql_column FROM {table_name};")
-            return {row[0]: row[1] for row in cursor.fetchall()}
+            return dict(fetch_column_mappings(cursor, table_name))
 
     def _create_missing_mappings(self, pgconn, table_name, missing_columns):
         """Generates and executes SQL statements to add missing mappings to the table.
@@ -424,11 +451,7 @@ class StructuredDBWriter:
         with pgconn.cursor() as cursor:
             for original_column, sql_column in missing_columns.items():
                 try:
-                    query = f"""
-                    INSERT INTO {table_name} (original_column, sql_column)
-                    VALUES ('{original_column}', '{sql_column}');
-                    """
-                    cursor.execute(query)
+                    insert_column_mapping(cursor, table_name, original_column, sql_column)
                 except errors.UniqueViolation:
                     logger.info(
                         f"Skipping insert of mappings into {table_name} due to UniqueViolation, this mapping column has been accounted for already in the past: {sql_column}"
@@ -439,16 +462,6 @@ class StructuredDBWriter:
                         f"An error occurred while creating missing columns {original_column},{sql_column} for {table_name}: {e}"
                     )
                     raise
-
-    def _get_existing_cols(self, pgconn, table_name, columns_table_name):
-        """Fetches the column names of the given table."""
-        with pgconn.cursor() as cursor:
-            ensure_column_mapping_table(cursor, columns_table_name)
-            cursor.execute(
-                "SELECT column_name FROM information_schema.columns WHERE table_name = %s",
-                (table_name,),
-            )
-            return [row[0] for row in cursor.fetchall()]
 
     def _create_missing_fields(self, pgconn, table_name, missing_columns):
         """Generates and executes SQL statements to add missing fields to the table.
@@ -569,15 +582,14 @@ class StructuredDBWriter:
         with self._get_conn() as pgconn:
             if self.use_mapping_table:
                 columns_table_name = column_mapping_table_name(table_name)
-                existing_fields = self._get_existing_cols(
-                    pgconn, table_name, columns_table_name
-                )
+                with pgconn.cursor() as cursor:
+                    ensure_column_mapping_table(cursor, columns_table_name)
                 existing_mappings = self._get_existing_mappings(
                     pgconn, columns_table_name
                 )
             else:
-                existing_fields = self._inspect_schema(pgconn, table_name)
                 existing_mappings = {}
+            existing_fields = self._inspect_schema(pgconn, table_name)
 
             rows = []
             original_to_sql = {}

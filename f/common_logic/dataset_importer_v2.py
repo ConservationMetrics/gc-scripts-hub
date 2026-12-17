@@ -28,6 +28,9 @@ from f.common_logic.db_operations import (
     column_mapping_table_name,
     conninfo,
     ensure_column_mapping_table,
+    fetch_column_mappings,
+    fetch_table_columns,
+    insert_column_mapping,
 )
 from f.common_logic.identifier_utils import (
     normalize_identifier,
@@ -1030,13 +1033,8 @@ def _dataset_mapping(cursor, table_name):
     mapping = {}
     columns_table = _columns_table_name(table_name)
     if _relation_exists(cursor, columns_table):
-        cursor.execute(
-            sql.SQL(
-                "SELECT original_column, sql_column FROM {} WHERE original_column IS NOT NULL"
-            ).format(_quoted_table(columns_table))
-        )
-        for original, stored in cursor.fetchall():
-            if original == "_id":
+        for original, stored in fetch_column_mappings(cursor, columns_table, schema="public"):
+            if original is None or original == "_id":
                 continue
             if original in mapping and mapping[original] != stored:
                 raise ImportValidationError(
@@ -1065,20 +1063,13 @@ def _ensure_dataset_mapping(cursor, table_name, mapping):
             ).format(_quoted_table(columns_table)),
             (original, stored),
         )
-        conflicts = [row for row in cursor.fetchall() if row != (original, stored)]
-        if conflicts:
+        matches = cursor.fetchall()
+        if any(row != (original, stored) for row in matches):
             raise ImportValidationError(
                 "The dataset column mapping changed after this import was staged. Stage the import again."
             )
-        cursor.execute(
-            sql.SQL(
-                """INSERT INTO {} (original_column, sql_column)
-                SELECT %s, %s WHERE NOT EXISTS (
-                    SELECT 1 FROM {} WHERE original_column = %s OR sql_column = %s
-                )"""
-            ).format(_quoted_table(columns_table), _quoted_table(columns_table)),
-            (original, stored, original, stored),
-        )
+        if not matches:
+            insert_column_mapping(cursor, columns_table, original, stored, schema="public")
 
 
 def list_datasets(db):
@@ -1167,7 +1158,7 @@ def stage_import(db, uploaded_file, goal, target_table, replace_import_id=None):
             )
         _claim_dataset_mapping(cursor, table_name, import_id, goal == "create")
         existing_mapping = _dataset_mapping(cursor, table_name) if exists else {}
-        target_columns = _target_columns(cursor, table_name) if exists else {}
+        target_columns = fetch_table_columns(cursor, table_name, schema="public") if exists else {}
         mapping = _source_mapping(rows, existing_mapping, target_columns)
         cursor.execute(
             sql.SQL("""INSERT INTO {}.import_sessions
@@ -1243,15 +1234,6 @@ def cleanup_expired_imports(db):
     """Delete expired staged data and return the number of removed sessions."""
     with connect(_conninfo(db)) as conn, conn.cursor() as cursor:
         return _ensure_schema(cursor)
-
-
-def _target_columns(cursor, table_name):
-    cursor.execute(
-        """SELECT column_name, data_type FROM information_schema.columns
-           WHERE table_schema = 'public' AND table_name = %s ORDER BY ordinal_position""",
-        (table_name,),
-    )
-    return dict(cursor.fetchall())
 
 
 def _target_fingerprint(cursor, table_name):
@@ -1377,7 +1359,7 @@ def _identity_condition(identity_columns, staged_alias="s", target_alias="t"):
 
 def _validate_identities(cursor, import_id, table_name, mapping, selected):
     identity_columns = _identity_stored(mapping, selected)
-    target_columns = _target_columns(cursor, table_name)
+    target_columns = fetch_table_columns(cursor, table_name, schema="public")
     if any(column not in target_columns for column in identity_columns):
         raise ImportValidationError(
             "Selected identity fields do not exist in the target dataset."
@@ -1457,7 +1439,7 @@ def preview_import(db, import_id, identity_fields=None, update_policy="imported"
         if status in {"applied", "archived"}:
             raise ImportValidationError("This import has already been applied.")
         stored_columns = list(mapping.values())
-        target_columns = _target_columns(cursor, table_name)
+        target_columns = fetch_table_columns(cursor, table_name, schema="public")
         cursor.execute(
             sql.SQL("SELECT count(*) FROM {}.import_rows WHERE import_id = %s").format(
                 sql.Identifier(SCHEMA)
@@ -1783,7 +1765,7 @@ def apply_import(db, import_id, preview_id):
                         _quoted_table(table_name)
                     )
                 )
-                target_columns = _target_columns(cursor, table_name)
+                target_columns = fetch_table_columns(cursor, table_name, schema="public")
                 if (
                     _target_fingerprint(cursor, table_name)
                     != preview["target_fingerprint"]

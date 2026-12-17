@@ -9,6 +9,10 @@ from f.common_logic.db_operations import (
     conninfo,
     create_database_if_not_exists,
     existing_db_table_name,
+    ensure_column_mapping_table,
+    fetch_column_mappings,
+    fetch_table_columns,
+    insert_column_mapping,
     fetch_tables_from_postgres,
     resolve_db_table_name,
 )
@@ -354,3 +358,26 @@ def test_non_latin_table_and_column_names(mock_db_connection):
         ("1", "sighting-a", "ok"),
         ("2", "sighting-b", "ok"),
     ]
+
+
+def test_mapping_helpers_respect_schema_and_transaction(mock_db_connection):
+    with psycopg.connect(mock_db_connection) as conn, conn.cursor() as cursor:
+        cursor.execute("CREATE SCHEMA alternate")
+        cursor.execute("CREATE TABLE public.fields (unrelated INTEGER)")
+        ensure_column_mapping_table(cursor, "fields", schema="alternate")
+        conn.commit()
+
+        assert fetch_table_columns(cursor, "fields", schema="alternate") == {
+            "original_column": "text",
+            "sql_column": "text",
+        }
+        for stored in ("name", "other_name"):
+            insert_column_mapping(
+                cursor, "fields", "Observer's name", stored, schema="alternate"
+            )
+        assert sorted(fetch_column_mappings(cursor, "fields", schema="alternate")) == [
+            ("Observer's name", "name"),
+            ("Observer's name", "other_name"),
+        ]
+        conn.rollback()
+        assert fetch_column_mappings(cursor, "fields", schema="alternate") == []
