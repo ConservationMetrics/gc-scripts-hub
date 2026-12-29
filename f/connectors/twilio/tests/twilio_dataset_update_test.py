@@ -5,6 +5,7 @@ import types
 import pytest
 
 from f.connectors.twilio.twilio_dataset_update import (
+    apply_filter_value,
     build_dataset_update_message,
     main,
 )
@@ -170,3 +171,220 @@ def test_language_translates_area_and_link():
 def test_unknown_language_raises():
     with pytest.raises(ValueError, match="language must be one of"):
         build_dataset_update_message({"new_records": 1}, "table_a", language="French")
+
+
+_CATEGORY_COUNTS = {
+    "new_records": 4,
+    "data_type": "CoMapeo observations",
+    "filter_column": "category",
+    "list_of_values": {"Camp": 3, "Water Source": 1},
+}
+
+
+def test_counts_by_value_list_the_values():
+    assert build_dataset_update_message(_CATEGORY_COUNTS, "table_a") == (
+        "4 new CoMapeo observations were written to *table_a*. "
+        "Categories: Camp, Water Source."
+    )
+
+
+@pytest.mark.parametrize("filter_value", ["Camp", " camp "])
+def test_filter_value_reports_only_that_value(monkeypatch, filter_value):
+    sent = _install_twilio(monkeypatch)
+
+    message = main(
+        data_statistics=_CATEGORY_COUNTS,
+        db_table_name="table_a",
+        twilio_message_template=_TEMPLATE,
+        filter_value=filter_value,
+    )
+
+    assert message == (
+        "3 new CoMapeo observations were written to *table_a*. Category: Camp."
+    )
+    assert len(sent) == 1
+
+
+def test_filter_value_without_new_records_skips_send(monkeypatch):
+    sent = _install_twilio(monkeypatch)
+
+    message = main(
+        data_statistics=_CATEGORY_COUNTS,
+        db_table_name="table_a",
+        twilio_message_template=_TEMPLATE,
+        filter_value="Threat",
+    )
+
+    assert message is None
+    assert sent == []
+
+
+def test_filter_value_needs_counts():
+    with pytest.raises(TypeError, match="filter_value"):
+        apply_filter_value({"new_records": 2, "list_of_values": ["Camp"]}, "Camp")
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        (
+            "English",
+            "2 new observations were written to *table_a*. Categories: Camp, Río. "
+            "View them here: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Español",
+            "2 observaciones nuevas fueron escritas en *table_a*. "
+            "Categorías: Camp, Río. "
+            "Consúltalas aquí: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Português",
+            "2 observações novas foram escritas em *table_a*. Categorias: Camp, Río. "
+            "Veja-as aqui: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Nederlands",
+            "2 nieuwe waarnemingen zijn weggeschreven naar *table_a*. "
+            "Categorieën: Camp, Río. "
+            "Bekijk ze hier: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Swahili",
+            "2 rekodi mpya za uchunguzi zimeandikwa kwenye *table_a*. "
+            "Kategoria: Camp, Río. "
+            "Zitazame hapa: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Thai",
+            "2 การสังเกต ใหม่ถูกเขียนลงใน *table_a*. หมวดหมู่: Camp, Río. "
+            "ดูได้ที่นี่: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+    ],
+)
+def test_observations_and_categories_are_translated(language, expected):
+    statistics = {
+        "new_records": 2,
+        "data_type": "observations",
+        "filter_column": "categories",
+        "list_of_values": {"Camp": 1, "Río": 1},
+    }
+    message = build_dataset_update_message(
+        statistics, "table_a", instance_slug="springfield", language=language
+    )
+    assert message == expected
+
+
+def test_observations_area_sentence_agrees():
+    message = build_dataset_update_message(
+        {"new_records": 2, "data_type": "Observations"},
+        "table_a",
+        bbox=[[-61.8, 17.3], [-61.5, 17.6]],
+        language="Español",
+    )
+    assert message == (
+        "2 observaciones nuevas fueron detectadas dentro de un área de interés de "
+        "[[-61.8, 17.3], [-61.5, 17.6]] y escritas en *table_a*."
+    )
+
+
+def test_unknown_data_type_and_column_pass_through():
+    message = build_dataset_update_message(
+        {
+            "new_records": 2,
+            "data_type": "envíos",
+            "filter_column": "tipo de amenaza",
+            "list_of_values": ["minería"],
+        },
+        "table_a",
+        language="Español",
+    )
+    assert message == (
+        "2 envíos nuevos fueron escritos en *table_a*. Tipo de amenaza: minería."
+    )
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        (
+            "English",
+            "1 new observation was written to *table_a*. Category: Camp. "
+            "View it here: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Español",
+            "1 observación nueva fue escrita en *table_a*. Categoría: Camp. "
+            "Consúltala aquí: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Português",
+            "1 observação nova foi escrita em *table_a*. Categoria: Camp. "
+            "Veja-a aqui: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Nederlands",
+            "1 nieuwe waarneming is weggeschreven naar *table_a*. Categorie: Camp. "
+            "Bekijk ze hier: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Swahili",
+            "1 rekodi mpya ya uchunguzi imeandikwa kwenye *table_a*. "
+            "Kategoria: Camp. "
+            "Itazame hapa: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+        (
+            "Thai",
+            "1 การสังเกต ใหม่ถูกเขียนลงใน *table_a*. หมวดหมู่: Camp. "
+            "ดูได้ที่นี่: https://explorer.springfield.guardianconnector.net/map/table_a",
+        ),
+    ],
+)
+def test_one_observation_is_singular(language, expected):
+    # "categories" is what the flow passes when no category filter is set.
+    statistics = {
+        "new_records": 1,
+        "data_type": "observations",
+        "filter_column": "categories",
+        "list_of_values": {"Camp": 1},
+    }
+    message = build_dataset_update_message(
+        statistics, "table_a", instance_slug="springfield", language=language
+    )
+    assert message == expected
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [
+        ("English", "1 new record was written to *table_a*."),
+        ("Español", "1 registro nuevo fue escrito en *table_a*."),
+        ("Português", "1 registro novo foi escrito em *table_a*."),
+        ("Nederlands", "1 nieuwe registratie is weggeschreven naar *table_a*."),
+        ("Swahili", "1 rekodi mpya imeandikwa kwenye *table_a*."),
+    ],
+)
+def test_one_record_is_singular(language, expected):
+    assert (
+        build_dataset_update_message({"new_records": 1}, "table_a", language=language)
+        == expected
+    )
+
+
+def test_one_record_area_sentence():
+    message = build_dataset_update_message(
+        {"new_records": 1, "data_type": "observations"},
+        "table_a",
+        bbox=[[-61.8, 17.3], [-61.5, 17.6]],
+        language="Português",
+    )
+    assert message == (
+        "1 observação nova foi detectada dentro de uma área de interesse de "
+        "[[-61.8, 17.3], [-61.5, 17.6]] e escrita em *table_a*."
+    )
+
+
+def test_custom_data_type_keeps_plural_wording():
+    assert build_dataset_update_message(
+        {"new_records": 1, "data_type": "features"}, "table_a"
+    ) == ("1 new features were written to *table_a*.")

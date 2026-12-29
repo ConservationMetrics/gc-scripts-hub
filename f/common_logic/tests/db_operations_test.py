@@ -328,6 +328,24 @@ def test_table_name_normalization_to_lowercase(mock_db_connection):
         assert cursor.fetchone() is not None
 
 
+def test_handle_output_reports_inserted_ids(mock_db_dict):
+    writer = StructuredDBWriter(
+        db_connection_string=conninfo(db=mock_db_dict), table_name="test_dataset"
+    )
+    writer.handle_output([{"_id": "1", "name": "Alice"}, {"_id": "2", "name": "Bob"}])
+    assert writer.inserted_ids == ["1", "2"]
+
+    # Updated and unchanged rows are not reported; the list covers only the latest call.
+    writer.handle_output(
+        [
+            {"_id": "1", "name": "Alicia"},
+            {"_id": "2", "name": "Bob"},
+            {"_id": "3", "name": "Charlie"},
+        ]
+    )
+    assert writer.inserted_ids == ["3"]
+
+
 def test_non_latin_table_and_column_names(mock_db_connection):
     """Thai (and other non-Latin) dataset/column names must round-trip via StructuredDBWriter."""
     table_name = normalize_identifier(name="สำรวจใหม่")
