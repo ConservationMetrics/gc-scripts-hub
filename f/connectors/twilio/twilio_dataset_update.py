@@ -30,7 +30,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # Fixed wording. "written", "area", and "view" fit any data_type word. Known
-# data types ("records", "observations") have their own word in each language,
+# data types ("records", "observations", "features") have their own word in each language,
 # and their own sentences where the defaults would not agree with that word
 # (e.g. Spanish "observaciones nuevas fueron escritas"). "one" holds the
 # wording for a count of 1. Labels are (singular, plural), chosen by how many
@@ -62,6 +62,17 @@ _PHRASES = {
                     "written": "{count} new observation was written to {table}.",
                     "area": (
                         "{count} new observation was detected within an area of "
+                        "interest of {area} and written to {table}."
+                    ),
+                    "view": "View it here: {url}",
+                },
+            },
+            "features": {
+                "data_type": "features",
+                "one": {
+                    "written": "{count} new feature was written to {table}.",
+                    "area": (
+                        "{count} new feature was detected within an area of "
                         "interest of {area} and written to {table}."
                     ),
                     "view": "View it here: {url}",
@@ -106,6 +117,17 @@ _PHRASES = {
                 ),
                 "view": "Consúltalas aquí: {url}",
             },
+            "features": {
+                "data_type": "elementos",
+                "one": {
+                    "written": "{count} elemento nuevo fue escrito en {table}.",
+                    "area": (
+                        "{count} elemento nuevo fue detectado dentro de un área "
+                        "de interés de {area} y escrito en {table}."
+                    ),
+                    "view": "Consúltalo aquí: {url}",
+                },
+            },
         },
         "labels": {"category": ("categoría", "categorías")},
     },
@@ -134,6 +156,23 @@ _PHRASES = {
                     "written": "{count} observação nova foi escrita em {table}.",
                     "area": (
                         "{count} observação nova foi detectada dentro de uma área "
+                        "de interesse de {area} e escrita em {table}."
+                    ),
+                    "view": "Veja-a aqui: {url}",
+                },
+                "written": "{count} {data_type} novas foram escritas em {table}.",
+                "area": (
+                    "{count} {data_type} novas foram detectadas dentro de uma "
+                    "área de interesse de {area} e escritas em {table}."
+                ),
+                "view": "Veja-as aqui: {url}",
+            },
+            "features": {
+                "data_type": "feições",
+                "one": {
+                    "written": "{count} feição nova foi escrita em {table}.",
+                    "area": (
+                        "{count} feição nova foi detectada dentro de uma área "
                         "de interesse de {area} e escrita em {table}."
                     ),
                     "view": "Veja-a aqui: {url}",
@@ -176,6 +215,16 @@ _PHRASES = {
                     ),
                 },
             },
+            "features": {
+                "data_type": "objecten",
+                "one": {
+                    "written": "{count} nieuw object is weggeschreven naar {table}.",
+                    "area": (
+                        "{count} nieuw object is gedetecteerd binnen een "
+                        "interessegebied van {area} en weggeschreven naar {table}."
+                    ),
+                },
+            },
         },
         "labels": {"category": ("categorie", "categorieën")},
     },
@@ -214,6 +263,22 @@ _PHRASES = {
                     "la maslahi la {area} na kuandikwa kwenye {table}."
                 ),
             },
+            "features": {
+                "data_type": "rekodi za kijiografia",
+                "one": {
+                    "written": "{count} rekodi mpya ya kijiografia imeandikwa kwenye {table}.",
+                    "area": (
+                        "{count} rekodi mpya ya kijiografia imegunduliwa ndani ya eneo "
+                        "la maslahi la {area} na kuandikwa kwenye {table}."
+                    ),
+                    "view": "Itazame hapa: {url}",
+                },
+                "written": "{count} rekodi mpya za kijiografia zimeandikwa kwenye {table}.",
+                "area": (
+                    "{count} rekodi mpya za kijiografia zimegunduliwa ndani ya eneo "
+                    "la maslahi la {area} na kuandikwa kwenye {table}."
+                ),
+            },
         },
         "labels": {"category": ("kategoria", "kategoria")},
     },
@@ -226,6 +291,7 @@ _PHRASES = {
         "data_types": {
             "records": {"data_type": "รายการ"},
             "observations": {"data_type": "การสังเกต"},
+            "features": {"data_type": "ข้อมูลเชิงพื้นที่"},
         },
         "labels": {"category": ("หมวดหมู่", "หมวดหมู่")},
     },
@@ -322,7 +388,7 @@ def build_dataset_update_message(
     The Twilio content template wraps ``{{1}}`` in a fixed English header and
     footer; this function builds the text for ``{{1}}``.
     Optional clauses are left out here. ``language`` selects the wording.
-    ``data_type`` "records" (the default) and "observations", and
+    ``data_type`` "records" (the default), "observations", and "features", and
     ``filter_column`` "category" and "categories", are translated; other
     values pass through as given. ``filter_column`` and ``list_of_values`` are
     included only when both are set. The map link is included only when

@@ -162,7 +162,7 @@ def test_language_translates_area_and_link():
         language="Español",
     )
     assert message == (
-        "4 features nuevos fueron detectados dentro de un área de interés de "
+        "4 elementos nuevos fueron detectados dentro de un área de interés de "
         "[[-61.8, 17.3], [-61.5, 17.6]] y escritos en *gov_parcels*. "
         "Consúltalos aquí: https://explorer.springfield.guardianconnector.net/map/gov_parcels"
     )
@@ -386,5 +386,83 @@ def test_one_record_area_sentence():
 
 def test_custom_data_type_keeps_plural_wording():
     assert build_dataset_update_message(
-        {"new_records": 1, "data_type": "features"}, "table_a"
-    ) == ("1 new features were written to *table_a*.")
+        {"new_records": 1, "data_type": "parcels"}, "table_a"
+    ) == ("1 new parcels were written to *table_a*.")
+
+
+BBOX = [[-61.8, 17.3], [-61.5, 17.6]]
+AREA = "[[-61.8, 17.3], [-61.5, 17.6]]"
+
+
+@pytest.mark.parametrize(
+    ("language", "count", "expected"),
+    [
+        (
+            "English",
+            4,
+            f"4 new features were detected within an area of interest of {AREA} "
+            "and written to *gov_parcels*.",
+        ),
+        (
+            "English",
+            1,
+            f"1 new feature was detected within an area of interest of {AREA} "
+            "and written to *gov_parcels*.",
+        ),
+        (
+            "Español",
+            1,
+            f"1 elemento nuevo fue detectado dentro de un área de interés de {AREA} "
+            "y escrito en *gov_parcels*.",
+        ),
+        (
+            "Português",
+            4,
+            f"4 feições novas foram detectadas dentro de uma área de interesse de "
+            f"{AREA} e escritas em *gov_parcels*.",
+        ),
+        (
+            "Português",
+            1,
+            f"1 feição nova foi detectada dentro de uma área de interesse de {AREA} "
+            "e escrita em *gov_parcels*.",
+        ),
+        (
+            "Nederlands",
+            4,
+            f"4 nieuwe objecten zijn gedetecteerd binnen een interessegebied van "
+            f"{AREA} en weggeschreven naar *gov_parcels*.",
+        ),
+        (
+            "Nederlands",
+            1,
+            f"1 nieuw object is gedetecteerd binnen een interessegebied van {AREA} "
+            "en weggeschreven naar *gov_parcels*.",
+        ),
+        (
+            "Swahili",
+            4,
+            f"4 rekodi mpya za kijiografia zimegunduliwa ndani ya eneo la maslahi la "
+            f"{AREA} na kuandikwa kwenye *gov_parcels*.",
+        ),
+        (
+            "Swahili",
+            1,
+            f"1 rekodi mpya ya kijiografia imegunduliwa ndani ya eneo la maslahi la "
+            f"{AREA} na kuandikwa kwenye *gov_parcels*.",
+        ),
+        (
+            "Thai",
+            4,
+            f"4 ข้อมูลเชิงพื้นที่ ใหม่ถูกตรวจพบในพื้นที่ที่สนใจ {AREA} และถูกเขียนลงใน *gov_parcels*.",
+        ),
+    ],
+)
+def test_features_are_translated(language, count, expected):
+    message = build_dataset_update_message(
+        {"new_records": count, "data_type": "features"},
+        "gov_parcels",
+        bbox=BBOX,
+        language=language,
+    )
+    assert message == expected

@@ -39,7 +39,12 @@ Translations are available in English, Dutch, Portuguese, and Spanish. Each lang
 
 # `twilio_dataset_update`: Notify of new dataset records
 
-This script sends a WhatsApp message when an upstream connector adds new rows to a dataset. The [CoMapeo: Fetch Observations and Notify](../../flows/comapeo_pull_notify.flow/README.md) flow runs it after new CoMapeo observations are written. A GeoJSON boundary filter can call it too. Any spatial filtering happens upstream: the filter counts intersecting features and passes the count to this script, which formats and sends the message. No message is sent when the count is 0.
+This script sends a WhatsApp message when an upstream connector adds new rows to a dataset. Two flows run it:
+
+- [CoMapeo: Fetch Observations and Notify](../../flows/comapeo_pull_notify.flow/README.md), after new CoMapeo observations are written.
+- [GeoJSON: Filter by Boundary and Notify](../../flows/geojson_filter_notify.flow/README.md), after new features within a boundary are written. Any spatial filtering happens upstream: the [filter script](../geojson/README.md#filter_geojson-keep-the-features-within-a-boundary) counts the new features and passes the count and the boundary's bounding box to this script, which formats and sends the message.
+
+No message is sent when the count is 0.
 
 The approved Twilio content template has one variable, `{{1}}`, between a fixed header and footer:
 
@@ -55,10 +60,10 @@ The script fills `{{1}}` with the whole sentence and leaves out empty clauses. B
 
 The script translates these `data_statistics` words:
 
-- `data_type` `records` (the default) and `observations`. Each has its own sentences where a language needs them, so the words agree. For example, Spanish uses "observaciones nuevas fueron escritas" but "registros nuevos fueron escritos".
+- `data_type` `records` (the default), `observations`, and `features`. Each has its own sentences where a language needs them, so the words agree. For example, Spanish uses "observaciones nuevas fueron escritas" but "registros nuevos fueron escritos".
 - `filter_column` `category` and `categories`, as "Category" before one value and "Categories" before more than one.
 
-For `records` and `observations`, a count of 1 uses singular wording, such as "1 new observation was written to …" or "1 observación nueva fue escrita en …".
+For these data types, a count of 1 uses singular wording, such as "1 new observation was written to …" or "1 observación nueva fue escrita en …".
 
 Any other `data_type` or `filter_column` is included as given, in the default sentence for that language, so pass it in the message language. That sentence is plural, even for a count of 1, and Spanish and Portuguese use masculine forms. `list_of_values` is always included as given.
 
