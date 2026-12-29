@@ -67,7 +67,7 @@ def write_with_connectors(db, path, tmp_path):
         save = save_geojson
     save(
         db,
-        "legacy",
+        "connector_rows",
         parsed.name,
         attachment_root=str(tmp_path),
         reverse_properties_separated_by="/",
@@ -96,13 +96,13 @@ def row_values(rows, columns):
 
 
 def assert_stored_parity(db, nullable_columns=()):
-    legacy = table_rows(db, "legacy")
+    connector_rows = table_rows(db, "connector_rows")
     current = table_rows(db, "observations")
-    assert len(legacy) == len(current) > 0
-    columns = set(legacy[0]) - {"_id"}
+    assert len(connector_rows) == len(current) > 0
+    columns = set(connector_rows[0]) - {"_id"}
     assert columns <= current[0].keys()
     # Compare raw TEXT, not parsed JSON or numerically normalized values.
-    assert row_values(legacy, columns) == row_values(current, columns)
+    assert row_values(connector_rows, columns) == row_values(current, columns)
     extra_columns = current[0].keys() - columns - {"_id", "source_id", "feature_id"}
     assert extra_columns <= set(nullable_columns)
     for column in extra_columns:
@@ -115,7 +115,7 @@ def test_fixture_database_parity(mock_db_dict, mock_db_connection, tmp_path, pat
     staged = stage(mock_db_connection, path)
     review = importer.preview_import(mock_db_connection, staged["import_id"])
     importer.apply_import(mock_db_connection, staged["import_id"], review["preview_id"])
-    # V2 intentionally retains these all-NULL GeoPackage attributes; V1 omits them.
+    # The importer retains all-NULL GeoPackage attributes omitted by connectors.
     nullable_columns = (
         {
             "fix_status_descr",
@@ -194,8 +194,8 @@ def test_connector_rows_match_imports_without_replacement(
 ):
     path = scalar_geojson if source == "scalars" else ASSETS / source
     write_with_connectors(mock_db_dict, path, tmp_path)
-    before = table_rows(mock_db_connection, "legacy")
-    staged = stage(mock_db_connection, path, goal, "legacy")
+    before = table_rows(mock_db_connection, "connector_rows")
+    staged = stage(mock_db_connection, path, goal, "connector_rows")
     review = importer.preview_import(mock_db_connection, staged["import_id"], identity)
     assert review["added"] == review["deleted"] == 0
     assert review["final_count"] == len(before)
@@ -203,5 +203,5 @@ def test_connector_rows_match_imports_without_replacement(
     assert review["columns_added"] == 1
     assert review["updated"] == len(before)
     importer.apply_import(mock_db_connection, staged["import_id"], review["preview_id"])
-    after = table_rows(mock_db_connection, "legacy")
+    after = table_rows(mock_db_connection, "connector_rows")
     assert row_values(before, before[0].keys()) == row_values(after, before[0].keys())

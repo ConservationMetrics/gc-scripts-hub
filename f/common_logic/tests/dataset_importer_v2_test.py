@@ -197,16 +197,20 @@ def test_kobo_csv_stages_previews_and_applies(mock_db_connection, kobotoolbox_cs
 
 
 def test_kobo_reupload_reuses_columns(mock_db_connection, kobotoolbox_csv_file):
-    lines = kobotoolbox_csv_file.read_bytes().splitlines(keepends=True)
+    contents = kobotoolbox_csv_file.read_bytes()
+    lines = contents.splitlines(keepends=True)
     upload = upload_bytes(kobotoolbox_csv_file.name, b"".join(lines[:2]))
     staged = stage_import(mock_db_connection, upload, "create", "kobo_rows")
-    confirm(mock_db_connection, staged, preview_import(mock_db_connection, staged["import_id"]))
+    preview = preview_import(mock_db_connection, staged["import_id"])
+    assert confirm(mock_db_connection, staged, preview)["success"]
 
-    full_upload = upload_bytes(kobotoolbox_csv_file.name, b"".join(lines))
+    full_upload = upload_bytes(kobotoolbox_csv_file.name, contents)
     staged = stage_import(mock_db_connection, full_upload, "merge", "kobo_rows")
     review = preview_import(mock_db_connection, staged["import_id"], ["_uuid"])
     assert review["added"] == 2
     assert review["updated"] == review["columns_added"] == 0
+    assert confirm(mock_db_connection, staged, review)["success"]
+    assert len(table_rows(mock_db_connection, "kobo_rows")) == 3
 
 
 def test_zip_detects_kobo_semicolon_csv(kobotoolbox_csv_file):

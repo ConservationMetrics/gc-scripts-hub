@@ -1,6 +1,6 @@
 # py311
 
-"""SQL-backed engine for Dataset Importer v2.
+"""SQL-backed engine for Dataset Importer.
 
 The importer shares the established warehouse field-mapping behavior while
 providing transactional append, merge, and sync strategies beyond
@@ -333,7 +333,7 @@ def _json_value(value):
 
 
 def _serialize_float_values(cursor, rows):
-    # The legacy writer sends native floats to PostgreSQL TEXT columns. JSONB's
+    # The connector writer sends native floats to PostgreSQL TEXT columns. JSONB's
     # ->> instead retains trailing .0 and expands exponents, breaking exact matches.
     fields = [
         (row, key, value)
@@ -1469,7 +1469,7 @@ def preview_import(db, import_id, identity_fields=None, update_policy="imported"
         ]
         if incompatible and staged_count > 0:
             raise ImportValidationError(
-                "Dataset Importer v2 can only update existing text columns: "
+                "Dataset Importer can only update existing text columns: "
                 + ", ".join(incompatible)
             )
         if goal in {"merge", "sync"} and staged_count > 0:

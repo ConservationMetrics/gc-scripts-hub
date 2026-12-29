@@ -1,4 +1,4 @@
-summary: Shared logic for file operations such as extracting files and saving data
+summary: Shared helpers for safe file paths and saving data
 description: ''
 lock: '!inline f/common_logic/file_operations.script.lock'
 kind: script

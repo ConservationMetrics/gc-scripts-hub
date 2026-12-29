@@ -74,7 +74,7 @@ def ensure_column_mapping_table(cursor, table_name, schema=None, upgrade_types=F
     """Create a warehouse-compatible column mapping table if it is absent.
 
     The caller owns the connection and transaction so this helper is safe for
-    both the legacy autocommit writer and transactional import strategies.
+    both the autocommit connector writer and transactional import strategies.
     """
     identifier = _table_identifier(table_name, schema)
     cursor.execute(
