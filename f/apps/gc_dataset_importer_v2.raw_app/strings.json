@@ -12,7 +12,6 @@
   "mergeTarget": "with an existing dataset",
   "syncLabel": "Sync",
   "syncTarget": "an existing dataset with your file",
-  "addNewRecords": "Add new records.",
   "chooseMatchingRecords": "For matching records, choose whether to keep the old values or use the new ones.",
   "mergeUnmatched": "Keep records missing from your file.",
   "syncUnmatched": "records missing from your file.",

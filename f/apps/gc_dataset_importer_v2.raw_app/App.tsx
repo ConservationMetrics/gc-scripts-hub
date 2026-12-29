@@ -87,7 +87,6 @@ const goals: Array<{
     label: strings.mergeLabel,
     target: strings.mergeTarget,
     description: [
-      { text: strings.addNewRecords },
       { text: strings.chooseMatchingRecords },
       { text: strings.mergeUnmatched },
     ],
@@ -98,7 +97,6 @@ const goals: Array<{
     label: strings.syncLabel,
     target: strings.syncTarget,
     description: [
-      { text: strings.addNewRecords },
       { text: strings.chooseMatchingRecords },
       {
         warning: true,
