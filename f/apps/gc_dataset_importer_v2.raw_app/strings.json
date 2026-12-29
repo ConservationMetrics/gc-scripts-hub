@@ -14,7 +14,7 @@
   "syncTarget": "an existing dataset with your file",
   "chooseMatchingRecords": "For matching records, choose whether to keep the old values or use the new ones.",
   "mergeUnmatched": "Keep records missing from your file.",
-  "syncUnmatched": "records missing from your file.",
+  "syncUnmatched": "missing from your file.",
   "syncConfirmOne": "Sync will delete {count} record from {dataset}. Continue?",
   "syncConfirmOther": "Sync will delete {count} records from {dataset}. Continue?",
   "syncWarningOne": "Sync will permanently delete {count} unmatched record from {dataset}.",
@@ -94,6 +94,7 @@
   "reviewMapping": "Field mappings",
   "mappingSource": "Uploaded field",
   "mappingStored": "Stored column",
-  "appendWarning": "This can create duplicates.",
-  "syncDelete": "Permanently delete"
+  "appendWarningPrefix": "This",
+  "appendWarning": "can create duplicates",
+  "syncDelete": "Permanently delete records"
 }

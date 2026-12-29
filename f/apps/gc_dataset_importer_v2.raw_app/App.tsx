@@ -62,14 +62,14 @@ const goals: Array<{
   icon: string;
   label: string;
   target: string;
-  description: { warning?: boolean; text: string; emphasis?: string }[];
+  description: ReactNode[];
 }> = [
   {
     id: "create",
     icon: createIcon,
     label: strings.createLabel,
     target: strings.createTarget,
-    description: [{ text: strings.createDescription }],
+    description: [strings.createDescription],
   },
   {
     id: "append",
@@ -77,8 +77,10 @@ const goals: Array<{
     label: strings.appendLabel,
     target: strings.appendTarget,
     description: [
-      { text: strings.appendDescription },
-      { warning: true, text: strings.appendWarning },
+      strings.appendDescription,
+      <span key="duplicates">
+        {strings.appendWarningPrefix} <strong>{strings.appendWarning}</strong>.
+      </span>,
     ],
   },
   {
@@ -86,10 +88,7 @@ const goals: Array<{
     icon: mergeIcon,
     label: strings.mergeLabel,
     target: strings.mergeTarget,
-    description: [
-      { text: strings.chooseMatchingRecords },
-      { text: strings.mergeUnmatched },
-    ],
+    description: [strings.chooseMatchingRecords, strings.mergeUnmatched],
   },
   {
     id: "sync",
@@ -97,12 +96,10 @@ const goals: Array<{
     label: strings.syncLabel,
     target: strings.syncTarget,
     description: [
-      { text: strings.chooseMatchingRecords },
-      {
-        warning: true,
-        emphasis: strings.syncDelete,
-        text: strings.syncUnmatched,
-      },
+      strings.chooseMatchingRecords,
+      <span key="delete">
+        <strong>{strings.syncDelete}</strong> {strings.syncUnmatched}
+      </span>,
     ],
   },
 ];
@@ -544,16 +541,12 @@ export default function App() {
                   </strong>
                   <span>
                     {option.description.map((line, i) => (
-                      <span className="goal-point" key={line.text}>
-                        {line.warning && <span aria-hidden="true">⚠️</span>}
-                        <span id={`goal-${option.id}-${i}`}>
-                          {line.emphasis && (
-                            <>
-                              <strong>{line.emphasis}</strong>{" "}
-                            </>
-                          )}
-                          {line.text}
-                        </span>
+                      <span
+                        className="goal-point"
+                        key={i}
+                        id={`goal-${option.id}-${i}`}
+                      >
+                        {line}
                       </span>
                     ))}
                   </span>
