@@ -1,0 +1,56 @@
+summary: 'GeoJSON: Filter by Boundary'
+description: >-
+  This script keeps the features of a GeoJSON file that fall within a boundary,
+  writes them to a dataset, and reports how many of them are new to it.
+lock: '!inline f/connectors/geojson/filter_geojson.script.lock'
+concurrency_time_window_s: 0
+kind: script
+schema:
+  $schema: 'https://json-schema.org/draft/2020-12/schema'
+  type: object
+  order:
+    - input_geojson
+    - filter_geojson
+    - db
+    - db_table_name
+    - attachment_root
+  properties:
+    input_geojson:
+      type: string
+      description: >-
+        The path to the GeoJSON FeatureCollection to filter, relative to
+        `attachment_root`, including the filename.
+      default: null
+      originalType: string
+    filter_geojson:
+      type: string
+      description: >-
+        The path to the boundary GeoJSON, such as your territory, relative to
+        `attachment_root`. It may hold one or more polygons; features that
+        intersect any of them are kept.
+      default: null
+      originalType: string
+    db:
+      type: object
+      description: A database connection for storing tabular data.
+      default: null
+      format: resource-postgresql
+    db_table_name:
+      type: string
+      description: >-
+        The dataset to write the features within the boundary to. Creates it if
+        needed; updates it if it already exists.
+      default: null
+      originalType: string
+      pattern: '^.{1,54}$'
+      title: Dataset name
+    attachment_root:
+      type: string
+      description: The folder that both GeoJSON paths are relative to.
+      default: /persistent-storage/datalake/
+      originalType: string
+  required:
+    - input_geojson
+    - filter_geojson
+    - db
+    - db_table_name
