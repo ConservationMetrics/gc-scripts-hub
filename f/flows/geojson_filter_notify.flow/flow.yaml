@@ -1,0 +1,140 @@
+summary: 'GeoJSON: Filter by Boundary and Notify'
+description: >-
+  This flow connects two scripts: (1) GeoJSON: Filter by Boundary (2) Twilio:
+  Notify of new dataset records. It writes the features of a GeoJSON file that
+  fall within a boundary to a dataset, and sends a message when any of them are
+  new.
+value:
+  modules:
+    - id: filter
+      value:
+        type: script
+        input_transforms:
+          input_geojson:
+            type: javascript
+            expr: flow_input.input_geojson
+          filter_geojson:
+            type: javascript
+            expr: flow_input.filter_geojson
+          db:
+            type: javascript
+            expr: flow_input.db
+          db_table_name:
+            type: javascript
+            expr: flow_input.db_table_name
+          attachment_root:
+            type: javascript
+            expr: flow_input.attachment_root
+        is_trigger: false
+        path: f/connectors/geojson/filter_geojson
+      continue_on_error: false
+    - id: notify
+      value:
+        type: script
+        input_transforms:
+          data_statistics:
+            type: javascript
+            expr: |-
+              ({
+                new_records: results.filter.new_features,
+                data_type: "features",
+              })
+          db_table_name:
+            type: javascript
+            expr: results.filter.db_table_name
+          bbox:
+            type: javascript
+            expr: JSON.stringify(results.filter.boundary_bbox)
+          instance_slug:
+            type: javascript
+            expr: flow_input.instance_slug
+          language:
+            type: javascript
+            expr: flow_input.language
+          twilio_message_template:
+            type: javascript
+            expr: flow_input.twilio_message_template
+        is_trigger: false
+        path: f/connectors/twilio/twilio_dataset_update
+      continue_on_error: false
+      skip_if:
+        expr: '!results.filter.new_features'
+schema:
+  $schema: 'https://json-schema.org/draft/2020-12/schema'
+  type: object
+  order:
+    - input_geojson
+    - filter_geojson
+    - db
+    - db_table_name
+    - attachment_root
+    - instance_slug
+    - language
+    - twilio_message_template
+  properties:
+    input_geojson:
+      type: string
+      description: >-
+        The path to the GeoJSON FeatureCollection to filter, relative to
+        `attachment_root`, including the filename.
+      default: null
+      originalType: string
+    filter_geojson:
+      type: string
+      description: >-
+        The path to the boundary GeoJSON, such as your territory, relative to
+        `attachment_root`. Features that intersect it are kept.
+      default: null
+      originalType: string
+    db:
+      type: object
+      description: A database connection for storing tabular data.
+      default: null
+      format: resource-postgresql
+    db_table_name:
+      type: string
+      description: >-
+        The dataset to write the features within the boundary to. A message is
+        sent when features are written to it for the first time.
+      default: null
+      originalType: string
+      pattern: '^.{1,54}$'
+    attachment_root:
+      type: string
+      description: The folder that both GeoJSON paths are relative to.
+      default: /persistent-storage/datalake/
+      originalType: string
+    instance_slug:
+      type: string
+      description: >-
+        The Guardian Connector instance slug, used to link to the map:
+        https://explorer.<instance_slug>.guardianconnector.net/map/<table>.
+        When omitted, the message has no link.
+      default: null
+      nullable: true
+      originalType: string
+    language:
+      type: string
+      description: Language for the message body.
+      default: English
+      enum:
+        - English
+        - Español
+        - Português
+        - Nederlands
+        - Swahili
+        - Thai
+      originalType: string
+    twilio_message_template:
+      type: object
+      description: >-
+        Twilio account credentials, recipient numbers, and the content template
+        for dataset update messages (one `{{1}}` variable). This is not the same
+        template as the change detection alerts.
+      format: resource-twilio_message_template
+  required:
+    - input_geojson
+    - filter_geojson
+    - db
+    - db_table_name
+    - twilio_message_template
