@@ -62,14 +62,14 @@ const goals: Array<{
   icon: string;
   label: string;
   target: string;
-  description: { emoji: string; text: string; emphasis?: string }[];
+  description: { warning?: boolean; text: string; emphasis?: string }[];
 }> = [
   {
     id: "create",
     icon: createIcon,
     label: strings.createLabel,
     target: strings.createTarget,
-    description: [{ emoji: "✨", text: strings.createDescription }],
+    description: [{ text: strings.createDescription }],
   },
   {
     id: "append",
@@ -77,8 +77,8 @@ const goals: Array<{
     label: strings.appendLabel,
     target: strings.appendTarget,
     description: [
-      { emoji: "➕", text: strings.appendDescription },
-      { emoji: "⚠️", text: strings.appendWarning },
+      { text: strings.appendDescription },
+      { warning: true, text: strings.appendWarning },
     ],
   },
   {
@@ -87,9 +87,9 @@ const goals: Array<{
     label: strings.mergeLabel,
     target: strings.mergeTarget,
     description: [
-      { emoji: "➕", text: strings.addNewRecords },
-      { emoji: "🔄", text: strings.chooseMatchingRecords },
-      { emoji: "✅", text: strings.mergeUnmatched },
+      { text: strings.addNewRecords },
+      { text: strings.chooseMatchingRecords },
+      { text: strings.mergeUnmatched },
     ],
   },
   {
@@ -98,10 +98,10 @@ const goals: Array<{
     label: strings.syncLabel,
     target: strings.syncTarget,
     description: [
-      { emoji: "➕", text: strings.addNewRecords },
-      { emoji: "🔄", text: strings.chooseMatchingRecords },
+      { text: strings.addNewRecords },
+      { text: strings.chooseMatchingRecords },
       {
-        emoji: "🗑️",
+        warning: true,
         emphasis: strings.syncDelete,
         text: strings.syncUnmatched,
       },
@@ -547,7 +547,7 @@ export default function App() {
                   <span>
                     {option.description.map((line, i) => (
                       <span className="goal-point" key={line.text}>
-                        <span aria-hidden="true">{line.emoji}</span>
+                        {line.warning && <span aria-hidden="true">⚠️</span>}
                         <span id={`goal-${option.id}-${i}`}>
                           {line.emphasis && (
                             <>
