@@ -128,17 +128,19 @@ describe("Dataset importer", () => {
     await waitFor(() => expect(mockedBackend.list_datasets).toHaveBeenCalled());
 
     expect(
-      screen.getByRole("radio", { name: "Append" }),
-    ).toHaveAccessibleDescription(/creates duplicates/);
+      screen.getByRole("radio", { name: "Append to an existing dataset" }),
+    ).toHaveAccessibleDescription(/can create duplicates/);
     expect(
-      screen.getByRole("radio", { name: "Merge" }),
+      screen.getByRole("radio", { name: "Merge with an existing dataset" }),
     ).toHaveAccessibleDescription(
-      /keep it as is or use the changes.*Keep records missing from your file/,
+      /keep the old values or use the new ones.*Keep records missing from your file/,
     );
     expect(
-      screen.getByRole("radio", { name: "Sync" }),
+      screen.getByRole("radio", {
+        name: "Sync an existing dataset with your file",
+      }),
     ).toHaveAccessibleDescription(
-      /keep it as is or use the changes.*Permanently delete records missing from your file/,
+      /keep the old values or use the new ones.*Permanently delete records missing from your file/,
     );
   });
 

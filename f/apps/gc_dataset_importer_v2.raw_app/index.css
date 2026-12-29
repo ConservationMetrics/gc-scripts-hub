@@ -143,8 +143,9 @@ section {
   max-width: 120px;
 }
 .goal-point {
-  display: list-item;
-  margin: 6px 0 0 1.1em;
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
   color: #48607b;
   line-height: 1.4;
 }

@@ -61,38 +61,50 @@ const goals: Array<{
   id: Goal;
   icon: string;
   label: string;
-  description: string[];
+  target: string;
+  description: { emoji: string; text: string; emphasis?: string }[];
 }> = [
   {
     id: "create",
     icon: createIcon,
     label: strings.createLabel,
-    description: strings.createDescription,
+    target: strings.createTarget,
+    description: [{ emoji: "✨", text: strings.createDescription }],
   },
   {
     id: "append",
     icon: appendIcon,
     label: strings.appendLabel,
-    description: strings.appendDescription,
+    target: strings.appendTarget,
+    description: [
+      { emoji: "➕", text: strings.appendDescription },
+      { emoji: "⚠️", text: strings.appendWarning },
+    ],
   },
   {
     id: "merge",
     icon: mergeIcon,
     label: strings.mergeLabel,
+    target: strings.mergeTarget,
     description: [
-      strings.addNewRecords,
-      strings.chooseMatchingRecords,
-      strings.mergeUnmatched,
+      { emoji: "➕", text: strings.addNewRecords },
+      { emoji: "🔄", text: strings.chooseMatchingRecords },
+      { emoji: "✅", text: strings.mergeUnmatched },
     ],
   },
   {
     id: "sync",
     icon: syncIcon,
     label: strings.syncLabel,
+    target: strings.syncTarget,
     description: [
-      strings.addNewRecords,
-      strings.chooseMatchingRecords,
-      strings.syncUnmatched,
+      { emoji: "➕", text: strings.addNewRecords },
+      { emoji: "🔄", text: strings.chooseMatchingRecords },
+      {
+        emoji: "🗑️",
+        emphasis: strings.syncDelete,
+        text: strings.syncUnmatched,
+      },
     ],
   },
 ];
@@ -518,8 +530,10 @@ export default function App() {
                 key={option.id}
               >
                 <input
-                  aria-label={option.label}
-                  aria-describedby={`goal-${option.id}`}
+                  aria-labelledby={`title-${option.id}`}
+                  aria-describedby={option.description
+                    .map((_, i) => `goal-${option.id}-${i}`)
+                    .join(" ")}
                   checked={goal === option.id}
                   name="goal"
                   onChange={() => chooseGoal(option.id)}
@@ -527,11 +541,21 @@ export default function App() {
                 />
                 <img alt="" src={option.icon} />
                 <span>
-                  <strong>{option.label}</strong>
-                  <span id={`goal-${option.id}`}>
-                    {option.description.map((line) => (
-                      <span className="goal-point" key={line}>
-                        {line}
+                  <strong id={`title-${option.id}`}>
+                    <u>{option.label}</u> {option.target}
+                  </strong>
+                  <span>
+                    {option.description.map((line, i) => (
+                      <span className="goal-point" key={line.text}>
+                        <span aria-hidden="true">{line.emoji}</span>
+                        <span id={`goal-${option.id}-${i}`}>
+                          {line.emphasis && (
+                            <>
+                              <strong>{line.emphasis}</strong>{" "}
+                            </>
+                          )}
+                          {line.text}
+                        </span>
                       </span>
                     ))}
                   </span>

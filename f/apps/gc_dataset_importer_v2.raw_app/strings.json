@@ -1,23 +1,21 @@
 {
   "appendLabel": "Append",
-  "appendDescription": [
-    "Add every record in your file to an existing dataset.",
-    "Uploading the same file twice creates duplicates."
-  ],
+  "appendTarget": "to an existing dataset",
+  "appendDescription": "Add every record in your file, even if it already exists.",
   "appTitle": "Dataset importer",
   "goalAriaLabel": "Import goal",
   "goalHeading": "What's your goal?",
   "createLabel": "Create",
-  "createDescription": [
-    "Start a new dataset with the records in your file.",
-    "Leave your other datasets unchanged."
-  ],
+  "createTarget": "a new dataset",
+  "createDescription": "Start a new dataset using the records in your file.",
   "mergeLabel": "Merge",
+  "mergeTarget": "with an existing dataset",
   "syncLabel": "Sync",
+  "syncTarget": "an existing dataset with your file",
   "addNewRecords": "Add new records.",
-  "chooseMatchingRecords": "If a record already exists, choose whether to keep it as is or use the changes in your file.",
+  "chooseMatchingRecords": "For matching records, choose whether to keep the old values or use the new ones.",
   "mergeUnmatched": "Keep records missing from your file.",
-  "syncUnmatched": "Permanently delete records missing from your file.",
+  "syncUnmatched": "records missing from your file.",
   "syncConfirmOne": "Sync will delete {count} record from {dataset}. Continue?",
   "syncConfirmOther": "Sync will delete {count} records from {dataset}. Continue?",
   "syncWarningOne": "Sync will permanently delete {count} unmatched record from {dataset}.",
@@ -96,5 +94,7 @@
   "progressAriaLabel": "Import progress",
   "reviewMapping": "Field mappings",
   "mappingSource": "Uploaded field",
-  "mappingStored": "Stored column"
+  "mappingStored": "Stored column",
+  "appendWarning": "This can create duplicates.",
+  "syncDelete": "Permanently delete"
 }
