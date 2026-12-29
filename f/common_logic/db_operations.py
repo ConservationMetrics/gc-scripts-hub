@@ -783,7 +783,14 @@ class StructuredDBWriter:
         return inserted_count, updated_count
 
     def handle_output(self, submissions):
+        """Write submissions to the table, inserting new rows and updating changed ones.
+
+        Returns True if any row was inserted. After the call, ``self.inserted_ids``
+        holds the ``_id`` of each row this call inserted, so callers can report on
+        the new records.
+        """
         table_name = self.table_name
+        self.inserted_ids = []
 
         with self._get_conn() as pgconn:
             if self.use_mapping_table:
@@ -880,6 +887,8 @@ class StructuredDBWriter:
                     )
                     inserted_count += result_inserted_count
                     updated_count += result_updated_count
+                    if result_inserted_count:
+                        self.inserted_ids.append(str(row["_id"]))
 
                 except Exception as e:
                     logger.error(f"Error inserting data: {e}, {type(e).__name__}")
