@@ -14,9 +14,29 @@ The connector only removes a warehouse row when the server marks its `docId` as 
 
 **Attachments:** media attachment files (e.g. photos and audio) for observations will be stored in the following directory schema: `{attachment_root}/comapeo/{project_name}/attachments/...`. (Tracks do not have attachments, so no attachment downloading is performed for tracks.)
 
+**Missing attachments:** attachments often reach the archive server after their observations, so some downloads can fail. The observations are still written. Each project's observations with a failed download are saved to `{attachment_root}/comapeo/{project_name}/{project_name}_observations_missing_attachments.geojson`. Attachments already on disk are skipped, so a failed attachment is tried again on every run until it downloads.
+
+By default, the run then fails once all data has been written, so the problem shows up in scheduled runs. The error message includes the per-project summary described under **Returned values**. Set `fail_on_missing_attachments` to `false` to have the run succeed instead and return that summary, with the count in `attachments_failed`. The [CoMapeo: Fetch Observations and Notify](../../flows/comapeo_pull_notify.flow/README.md) flow does this so that people are notified of new observations right away.
+
 **Presets and fields:** In CoMapeo, category definitions are stored as `presetRef`, and fields for each category are stored as `fieldRef`. The complete preset and field configurations are saved as `{attachment_root}/comapeo/{project_name}/presets.json` and `{attachment_root}/comapeo/{project_name}/fields.json`, respectively,for archiving and future interpretation by humans or large language models (see https://github.com/ConservationMetrics/gc-scripts-hub/issues/178 for more details). The script also extracts key fields from the presets (`name`, `terms`, `color`, and icon filename) to enrich observation and track data in the database, and adds a `category_icon` field to each observation that contains the icon filename (e.g., `"camp.png"`).
 
 **Icons:** icons for each preset will be stored in the following directory schema: `{attachment_root}/comapeo/{project_name}/icons/...`
+
+**Returned values:** the script returns a summary per project, so that a flow can act on what was written (e.g. send a notification):
+
+```json
+{
+  "My Mapeo Project": {
+    "observations_fetched": 3,
+    "attachments_failed": 0,
+    "db_table_name": "comapeo_my_mapeo_project_observations",
+    "new_observations": 2,
+    "new_observations_by_category": { "Camp": 1, "Water Source": 1 }
+  }
+}
+```
+
+`new_observations` counts observations written to the warehouse for the first time in this run. Observations already in the table are not counted, even if they were edited. An observation that was deleted and then restored is written again, so it counts as new. Observations without a category count toward `new_observations` but are left out of `new_observations_by_category`.
 
 ## Endpoints
 
