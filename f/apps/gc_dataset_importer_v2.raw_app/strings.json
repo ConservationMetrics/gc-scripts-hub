@@ -1,15 +1,23 @@
 {
   "appendLabel": "Append",
-  "appendDescription": "every incoming record to an existing dataset.",
+  "appendDescription": [
+    "Add every record in your file to an existing dataset.",
+    "Uploading the same file twice creates duplicates."
+  ],
   "appTitle": "Dataset importer",
   "goalAriaLabel": "Import goal",
   "goalHeading": "What's your goal?",
   "createLabel": "Create",
-  "createDescription": "a new dataset from this import.",
+  "createDescription": [
+    "Start a new dataset with the records in your file.",
+    "Leave your other datasets unchanged."
+  ],
   "mergeLabel": "Merge",
-  "mergeDescription": "records into an existing dataset and preserve unmatched records.",
   "syncLabel": "Sync",
-  "syncDescription": "an existing dataset, including removal of absent records.",
+  "addNewRecords": "Add new records.",
+  "chooseMatchingRecords": "If a record already exists, choose whether to keep it as is or use the changes in your file.",
+  "mergeUnmatched": "Keep records missing from your file.",
+  "syncUnmatched": "Permanently delete records missing from your file.",
   "syncConfirmOne": "Sync will delete {count} record from {dataset}. Continue?",
   "syncConfirmOther": "Sync will delete {count} records from {dataset}. Continue?",
   "syncWarningOne": "Sync will permanently delete {count} unmatched record from {dataset}.",

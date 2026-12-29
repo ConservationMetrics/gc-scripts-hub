@@ -139,12 +139,13 @@ section {
   outline-offset: 3px;
 }
 .goal-card img {
-  height: 150px;
-  object-fit: contain;
-  width: 150px;
+  width: 28%;
+  max-width: 120px;
 }
-.goal-card span {
-  color: #60708a;
+.goal-point {
+  display: list-item;
+  margin: 6px 0 0 1.1em;
+  color: #48607b;
   line-height: 1.4;
 }
 .goal-card strong {
@@ -413,6 +414,19 @@ button:disabled {
   padding: 0;
   text-decoration: underline;
 }
+@media (max-width: 480px) {
+  .goal-card {
+    min-height: auto;
+  }
+  .goal-card img {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  .goal-grid {
+    grid-template-columns: 1fr;
+  }
+}
 @media (max-width: 650px) {
   .app-shell {
     padding: 28px 16px;
@@ -421,7 +435,6 @@ button:disabled {
     left: calc(50% + 16px);
     right: calc(-50% + 16px);
   }
-  .goal-grid,
   .review-grid,
   .review-summary {
     grid-template-columns: 1fr;
@@ -429,10 +442,6 @@ button:disabled {
   section {
     min-height: 390px;
     padding: 24px;
-  }
-  .goal-card img {
-    height: 105px;
-    width: 105px;
   }
 }
 

@@ -123,6 +123,25 @@ describe("Dataset importer", () => {
     expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
   });
 
+  it("explains duplicates, matching records and deletions before selection", async () => {
+    render(<App />);
+    await waitFor(() => expect(mockedBackend.list_datasets).toHaveBeenCalled());
+
+    expect(
+      screen.getByRole("radio", { name: "Append" }),
+    ).toHaveAccessibleDescription(/creates duplicates/);
+    expect(
+      screen.getByRole("radio", { name: "Merge" }),
+    ).toHaveAccessibleDescription(
+      /keep it as is or use the changes.*Keep records missing from your file/,
+    );
+    expect(
+      screen.getByRole("radio", { name: "Sync" }),
+    ).toHaveAccessibleDescription(
+      /keep it as is or use the changes.*Permanently delete records missing from your file/,
+    );
+  });
+
   it("uses the conditional identity journey", async () => {
     render(<App />);
     await waitFor(() => expect(mockedBackend.list_datasets).toHaveBeenCalled());

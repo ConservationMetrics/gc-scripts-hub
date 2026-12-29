@@ -61,7 +61,7 @@ const goals: Array<{
   id: Goal;
   icon: string;
   label: string;
-  description: string;
+  description: string[];
 }> = [
   {
     id: "create",
@@ -79,13 +79,21 @@ const goals: Array<{
     id: "merge",
     icon: mergeIcon,
     label: strings.mergeLabel,
-    description: strings.mergeDescription,
+    description: [
+      strings.addNewRecords,
+      strings.chooseMatchingRecords,
+      strings.mergeUnmatched,
+    ],
   },
   {
     id: "sync",
     icon: syncIcon,
     label: strings.syncLabel,
-    description: strings.syncDescription,
+    description: [
+      strings.addNewRecords,
+      strings.chooseMatchingRecords,
+      strings.syncUnmatched,
+    ],
   },
 ];
 
@@ -510,6 +518,8 @@ export default function App() {
                 key={option.id}
               >
                 <input
+                  aria-label={option.label}
+                  aria-describedby={`goal-${option.id}`}
                   checked={goal === option.id}
                   name="goal"
                   onChange={() => chooseGoal(option.id)}
@@ -517,7 +527,14 @@ export default function App() {
                 />
                 <img alt="" src={option.icon} />
                 <span>
-                  <strong>{option.label}</strong> {option.description}
+                  <strong>{option.label}</strong>
+                  <span id={`goal-${option.id}`}>
+                    {option.description.map((line) => (
+                      <span className="goal-point" key={line}>
+                        {line}
+                      </span>
+                    ))}
+                  </span>
                 </span>
               </label>
             ))}
