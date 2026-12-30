@@ -128,19 +128,22 @@ describe("Dataset importer", () => {
     await waitFor(() => expect(mockedBackend.list_datasets).toHaveBeenCalled());
 
     expect(
-      screen.getByRole("radio", { name: "Append to an existing dataset" }),
-    ).toHaveAccessibleDescription(/can create duplicates/);
+      screen.getByRole("radio", { name: "Create" }),
+    ).toHaveAccessibleDescription(/brand-new dataset in Guardian Connector/);
     expect(
-      screen.getByRole("radio", { name: "Merge with an existing dataset" }),
+      screen.getByRole("radio", { name: "Append" }),
     ).toHaveAccessibleDescription(
-      /keep the old values or use the new ones.*Keep records missing from your file/,
+      /Does not check for matches, so this can create duplicates/,
     );
     expect(
-      screen.getByRole("radio", {
-        name: "Sync an existing dataset with your file",
-      }),
+      screen.getByRole("radio", { name: "Merge" }),
     ).toHaveAccessibleDescription(
-      /keep the old values or use the new ones.*Permanently delete records missing from your file/,
+      /Add new records.*Keep existing records that are not in your file.*keep old values or use new ones/,
+    );
+    expect(
+      screen.getByRole("radio", { name: "Sync" }),
+    ).toHaveAccessibleDescription(
+      /Add new records.*keep old values or use new ones.*Permanently delete existing records that are not in your file/,
     );
   });
 

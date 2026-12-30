@@ -61,25 +61,22 @@ const goals: Array<{
   id: Goal;
   icon: string;
   label: string;
-  target: string;
   description: ReactNode[];
 }> = [
   {
     id: "create",
     icon: createIcon,
     label: strings.createLabel,
-    target: strings.createTarget,
     description: [strings.createDescription],
   },
   {
     id: "append",
     icon: appendIcon,
     label: strings.appendLabel,
-    target: strings.appendTarget,
     description: [
       strings.appendDescription,
       <span key="duplicates">
-        {strings.appendWarningPrefix} <strong>{strings.appendWarning}</strong>.
+        {strings.appendWarningPrefix} <strong>{strings.appendWarning}</strong>
       </span>,
     ],
   },
@@ -87,15 +84,19 @@ const goals: Array<{
     id: "merge",
     icon: mergeIcon,
     label: strings.mergeLabel,
-    target: strings.mergeTarget,
-    description: [strings.chooseMatchingRecords, strings.mergeUnmatched],
+    description: [
+      strings.addNewRecords,
+      strings.mergeUnmatched,
+      strings.chooseMatchingRecords,
+    ],
   },
   {
     id: "sync",
     icon: syncIcon,
     label: strings.syncLabel,
-    target: strings.syncTarget,
     description: [
+      strings.syncDescription,
+      strings.addNewRecords,
       strings.chooseMatchingRecords,
       <span key="delete">
         <strong>{strings.syncDelete}</strong> {strings.syncUnmatched}
@@ -536,9 +537,7 @@ export default function App() {
                 />
                 <img alt="" src={option.icon} />
                 <span>
-                  <strong id={`title-${option.id}`}>
-                    <u>{option.label}</u> {option.target}
-                  </strong>
+                  <strong id={`title-${option.id}`}>{option.label}</strong>
                   <span>
                     {option.description.map((line, i) => (
                       <span

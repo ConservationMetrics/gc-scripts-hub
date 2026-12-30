@@ -110,7 +110,7 @@ section {
 .goal-grid {
   display: grid;
   gap: 14px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
 }
 .goal-card {
   align-items: center;
@@ -120,14 +120,12 @@ section {
   color: #10213f;
   display: flex;
   gap: 16px;
-  min-height: 180px;
+  cursor: pointer;
   padding: 12px;
   position: relative;
   text-align: left;
 }
-.goal-card {
-  cursor: pointer;
-}
+
 .goal-card input {
   height: 1px;
   opacity: 0;
@@ -139,8 +137,8 @@ section {
   outline-offset: 3px;
 }
 .goal-card img {
-  width: 28%;
-  max-width: 120px;
+  width: clamp(84px, 18vw, 144px);
+  flex: none;
 }
 .goal-point {
   display: block;
@@ -416,15 +414,8 @@ button:disabled {
 }
 @media (max-width: 480px) {
   .goal-card {
-    min-height: auto;
-  }
-  .goal-card img {
-    display: none;
-  }
-}
-@media (max-width: 800px) {
-  .goal-grid {
-    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 8px;
   }
 }
 @media (max-width: 650px) {
