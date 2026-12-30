@@ -1,9 +1,6 @@
-"""Validate V2 support for legacy app exports supported by V1.
-
-This was added as an audit to avoid regressions with V2 but is worth keeping long term
-It covers Kobo, Locus Map, OsmAnd, SMART, CyberTracker, Mapeo,
-and OSM exports. Tests check that important fields survive upload parsing and,
-for selected files, staging, preview, and database storage.
+"""Verify that fields from Kobo, Locus Map, OsmAnd, SMART, CyberTracker, Mapeo,
+and OSM exports survive parsing and, for selected files, staging, preview,
+and database storage.
 
 Expected values are fixed from existing fixtures and conversion tests, rather
 than calculated with the converter.
