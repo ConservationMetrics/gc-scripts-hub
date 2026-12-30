@@ -226,13 +226,13 @@ def test_script_e2e(koboserver, pg_database, tmp_path):
             # Check that the coordinates of a fixture entry are stored as a Point,
             # and that the coordinates are reversed (longitude, latitude).
             cursor.execute(
-                f"SELECT g__type, g__coordinates FROM {table_name} WHERE _id = '124961136'"
+                f"SELECT g__type, g__coordinates FROM {table_name} WHERE source_id = '124961136'"
             )
             assert cursor.fetchone() == ("Point", "[-122.0109429, 36.97012]")
 
             # Check that meta/instanceID was sanitized to instanceID__meta
             cursor.execute(
-                f"SELECT \"instanceID__meta\" FROM {table_name} WHERE _id = '124961136'"
+                f"SELECT \"instanceID__meta\" FROM {table_name} WHERE source_id = '124961136'"
             )
             assert cursor.fetchone() == ("uuid:e58da38d-3eee-4bd7-8512-4a97ea8fbb01",)
 
@@ -422,7 +422,7 @@ def test_pagination(koboserver_with_pagination, pg_database, tmp_path):
             assert cursor.fetchone()[0] == 3
 
             # Verify that specific records from different "pages" are present
-            cursor.execute(f"SELECT _id FROM {table_name} ORDER BY _id")
+            cursor.execute(f"SELECT source_id FROM {table_name} ORDER BY source_id")
             ids = [row[0] for row in cursor.fetchall()]
             assert "124961136" in ids
             assert "125283733" in ids
@@ -554,13 +554,13 @@ def test_script_e2e__nested_repeats(koboserver_nested, pg_database, tmp_path):
 
             cursor.execute(
                 f'SELECT "group_fixture_member_1_name__1__household_members" '
-                f"FROM {table_name} WHERE _id = '900001'"
+                f"FROM {table_name} WHERE source_id = '900001'"
             )
             assert cursor.fetchone()[0] == "Person One"
 
             cursor.execute(
                 f'SELECT "group_fixture_house_adults__1__dwelling_counts" '
-                f"FROM {table_name} WHERE _id = '900002'"
+                f"FROM {table_name} WHERE source_id = '900002'"
             )
             assert cursor.fetchone()[0] == "2"
 
@@ -568,7 +568,7 @@ def test_script_e2e__nested_repeats(koboserver_nested, pg_database, tmp_path):
             # even the innermost leaf lands in its own reversed/underscored column.
             cursor.execute(
                 f'SELECT "group_er3uf83_row_column__2__second_group__1__first_group" '
-                f"FROM {table_name} WHERE _id = '900003'"
+                f"FROM {table_name} WHERE source_id = '900003'"
             )
             assert cursor.fetchone()[0] == "Jane"
 

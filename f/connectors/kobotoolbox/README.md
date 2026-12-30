@@ -4,6 +4,24 @@ This script fetches form metadata and survey submissions from the KoboToolbox RE
 
 **Dataset** is `use_existing_dataset` or `create_new_dataset` (default). The form shows these as "Use existing dataset" and "Enter dataset name". Entering a name creates the dataset if needed and updates it if it already exists. Existing datasets are chosen from the public tables on `db`. A new dataset name is at most 54 characters and is also the datalake subdirectory.
 
+## Scheduled Merge and Dataset Importer
+
+Use one Kobo form per destination. Schedules keep the same arguments. The response writer saves the flattened CSV and sends its rows to `ingest` with the original source field `_id` as the Merge identity and `imported` as the update policy. For a manual Merge of this CSV in Dataset Importer, choose **_id**. Run the updated schedule once before importing into an old connector table.
+
+Kobo's [numeric submission ID survives edits](https://support.kobotoolbox.org/howto_edit_single_submissions.html). The current `_uuid` can change, and some submissions lack `meta/rootUuid`. The writer checks available root UUIDs for contradictions and always matches on the numeric submission ID as text. Its warehouse column is normally `source_id`, with a suffix if another field already owns that name. The warehouse primary key `_id` remains stable, and new rows receive generated keys.
+
+| Situation | Result |
+| --- | --- |
+| New destination, compatible V2 table or retry | Create if needed, add new submissions and update matches. An unchanged retry adds zero rows. |
+| Edited submission, new or renamed question | Supplied cells win. An empty CSV cell clears the old value. Fields absent from the entire CSV retain their values. |
+| V2 adds notes, an independent row or a future submission | Notes outside the CSV and independent rows survive. A matching uploaded submission keeps its warehouse key. |
+| Upstream removal or empty response | No deletion. An empty response skips the response write. |
+| Failed page, missing or duplicate submission ID, ambiguous match or database error | Stop the response write. Database changes to the responses, schema and mappings roll back together. Files already written and the separate labels writer have their own lifetimes. |
+
+For legacy tables, the connector can recover an absent source ID when the old column mapping records `_id` as the primary key, the row has `data_source = KoboToolbox`, and the numeric key occurs in this API batch. Recovery leaves the primary key intact. Legacy submissions absent from the batch wait until they reappear. A V2-created row should carry the submission ID separately.
+
+If provenance is missing, IDs conflict or multiple rows match, reconcile affected rows against a trusted export of that form before retrying. Verify the column mapping and populate only confirmed missing submission IDs. Keep unrelated manual rows independent. Never copy all warehouse keys into the source column.
+
 ## Webhooks
 
 The script can leverage [Windmill Webhooks](https://www.windmill.dev/docs/core_concepts/webhooks) to receive survey submissions from KoboToolbox, using KoboToolbox's [REST services](https://support.kobotoolbox.org/rest_services.html).

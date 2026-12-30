@@ -3,6 +3,7 @@
 # requests~=2.32
 
 import ast
+import csv
 import hashlib
 import json
 import logging
@@ -10,17 +11,23 @@ from pathlib import Path
 from typing import Literal, TypedDict
 
 import requests
+from psycopg import sql
 
 from f.common_logic.db_operations import (
     DynSelect_existing_db_table_name,
     StructuredDBWriter,
+    column_mapping_table_name,
     conninfo,
-    existing_db_table_name as list_dataset_tables,
+    fetch_column_mappings,
+    fetch_table_columns,
     postgresql,
     resolve_db_table_name,
 )
+from f.common_logic.db_operations import (
+    existing_db_table_name as list_dataset_tables,
+)
 from f.common_logic.file_operations import save_data_to_file
-from f.connectors.csv.csv_to_postgres import main as save_csv_to_postgres
+from f.common_logic.ingest import ingest, public_relation_exists
 
 
 # https://hub.windmill.dev/resource_types/193/kobotoolbox_account
@@ -85,15 +92,25 @@ def main(
             file_type="csv",
         )
 
-        save_csv_to_postgres(
+        # Read the actual artifact to keep the CSV union of fields, JSON
+        # serialization and explicit empty cells. Never synthesize row IDs.
+        with (save_path / f"{db_table_name}.csv").open(
+            encoding="utf-8", newline=""
+        ) as stream:
+            rows = [
+                {key: value or None for key, value in row.items()}
+                for row in csv.DictReader(stream)
+            ]
+        if any(not (row.get("_id") or "").isdecimal() for row in rows):
+            raise ValueError("Every Kobo submission needs a numeric _id.")
+        ingest(
             db,
             db_table_name,
-            str(Path(db_table_name) / f"{db_table_name}.csv"),
-            attachment_root,
-            delete_csv_file=False,
-            id_column="_id",
-            use_mapping_table=True,
-            reverse_properties_separated_by="/",
+            rows,
+            strategy="merge",
+            identity_fields=["_id"],
+            update_policy="imported",
+            prepare_target=_prepare_kobo_target,
         )
         logger.info(
             f"KoboToolbox responses successfully written to database table: [{db_table_name}]"
@@ -112,6 +129,85 @@ def main(
         logger.info(
             f"KoboToolbox form labels successfully written to database table: [{db_table_name}__labels]"
         )
+
+
+def _prepare_kobo_target(cursor, table_name, mapping, rows):
+    """Recover verified legacy submission IDs under the shared target lock."""
+    table = sql.Identifier("public", table_name)
+    columns = fetch_table_columns(cursor, table_name, schema="public")
+    sidecar = column_mapping_table_name(table_name)
+    has_mapping = public_relation_exists(cursor, sidecar)
+    historical = (
+        dict(fetch_column_mappings(cursor, sidecar, schema="public"))
+        if has_mapping
+        else {}
+    )
+    legacy = historical.get("_id") == "_id"
+
+    def existing(field):
+        name = mapping.get(field, historical.get(field))
+        return sql.Identifier(name) if name in columns else sql.SQL("NULL::text")
+
+    # The old writer mapped _id to itself. Its sidecar can survive a V2
+    # append, so also require row provenance and an exact incoming API ID.
+    incoming = {row["_id"]: row.get("meta/rootUuid") for row in rows}
+    roots = {value for value in incoming.values() if value}
+    cursor.execute(
+        sql.SQL(
+            """SELECT _id, {source}, {origin}, {root} FROM {table}
+            WHERE _id = ANY(%s) OR {source} = ANY(%s) OR {root} = ANY(%s)
+               OR (NULLIF({source}, '') IS NULL AND
+                   ({origin} = 'KoboToolbox' OR NULLIF({root}, '') IS NOT NULL))"""
+        ).format(
+            table=table,
+            source=existing("_id"),
+            origin=existing("data_source"),
+            root=existing("meta/rootUuid"),
+        ),
+        (list(incoming), list(incoming), list(roots)),
+    )
+    recover = []
+    for key, source, origin, root in cursor:
+        if source:
+            # A mixed table can already contain V2 rows with generated keys.
+            if not has_mapping or (legacy and key.isdecimal() and source != key):
+                raise ValueError("Cannot verify the mapped Kobo submission ID.")
+            submission = source
+        elif legacy and origin == "KoboToolbox" and key.isdecimal():
+            submission = key
+            if key in incoming:
+                recover.append(key)
+        else:
+            raise ValueError(
+                "Cannot verify historical Kobo submission IDs. Reconcile the "
+                "mapped _id column with a trusted Kobo export before retrying."
+            )
+
+        # Root UUIDs are optional corroboration, never a second match key.
+        expected = incoming.get(submission)
+        if root and root != expected and (expected or root in roots):
+            raise ValueError("Cannot verify conflicting Kobo ID and root UUID.")
+
+    source_id = sql.Identifier(mapping["_id"])
+    add_column = mapping["_id"] not in columns
+    if add_column:
+        if not legacy:
+            cursor.execute(sql.SQL("SELECT 1 FROM {} LIMIT 1").format(table))
+            if cursor.fetchone():
+                raise ValueError(
+                    "Existing dataset has no verified Kobo identity column."
+                )
+        cursor.execute(
+            sql.SQL("ALTER TABLE {} ADD COLUMN {} TEXT").format(table, source_id)
+        )
+    if recover:
+        cursor.execute(
+            sql.SQL("UPDATE {} SET {} = _id WHERE _id = ANY(%s)").format(
+                table, source_id
+            ),
+            (recover,),
+        )
+    return int(add_column)
 
 
 def download_form_metadata(
