@@ -1744,7 +1744,7 @@ def test_database_failure_removes_archive_and_rolls_back_target(
     def fail_mapping(*_args):
         raise RuntimeError("database failure after archival")
 
-    monkeypatch.setattr(importer, "_ensure_dataset_mapping", fail_mapping)
+    monkeypatch.setattr("f.common_logic.ingest._ensure_dataset_mapping", fail_mapping)
     with pytest.raises(RuntimeError, match="database failure after archival"):
         confirm(mock_db_connection, staged, preview)
 
@@ -1939,17 +1939,17 @@ def test_empty_create_and_sync_are_rejected(mock_db_connection, goal):
         preview_import(mock_db_connection, staged["import_id"])
 
 
-def test_existing_dataset_final_column_limit_is_enforced(
-    mock_db_connection, monkeypatch
-):
-    monkeypatch.setattr(importer, "MAX_COLUMNS", 3)
+def test_existing_dataset_final_column_limit_is_enforced(mock_db_connection):
+    # The upload fits on its own but exceeds the limit with the existing field.
+    header = ",".join(f"field{i}" for i in range(149))
+    values = ",".join(["new"] * 149)
     with psycopg.connect(mock_db_connection) as conn, conn.cursor() as cursor:
         cursor.execute(
             'CREATE TABLE "public"."observations" (_id TEXT PRIMARY KEY, existing TEXT)'
         )
     staged = stage_import(
         mock_db_connection,
-        upload("rows.csv", "note,region\nnew,north\n"),
+        upload("rows.csv", f"{header}\n{values}\n"),
         "append",
         "observations",
     )
