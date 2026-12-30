@@ -4,9 +4,9 @@
 
 import json
 from dataclasses import dataclass
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from psycopg import sql
+from psycopg import connect, sql
 
 from f.common_logic.db_operations import (
     column_mapping_table_name,
@@ -95,7 +95,8 @@ def source_mapping(rows, existing_mapping=None, target_columns=None):
         str_replace=[("/", "__"), ("$", "__")],
         sep_policy="underscore",
     )
-    claimed_columns = set(existing_mapping.values()) | set(mapping.values())
+    # A later append without _id must not claim the uploaded identity column.
+    claimed_columns = set(seeded_mapping.values()) | set(mapping.values())
     for source, stored in list(mapping.items()):
         if source == "_id" or source in existing_mapping or stored in target_columns:
             continue
@@ -147,7 +148,9 @@ def _relation_exists(cursor, table_name):
 
 
 def public_relation_exists(cursor, table_name):
-    cursor.execute("SELECT to_regclass(%s) IS NOT NULL", (f"public.{table_name}",))
+    cursor.execute(
+        "SELECT to_regclass('public.' || quote_ident(%s)) IS NOT NULL", (table_name,)
+    )
     return cursor.fetchone()[0]
 
 
@@ -162,25 +165,28 @@ def normalize_dataset_name(dataset_name, *, allow_auxiliary=False):
     return table_name
 
 
-def mapping_name_is_available(cursor, table_name):
+def mapping_name_is_available(cursor, table_name, *, allow_existing=False):
     cursor.execute(
         """SELECT table_name FROM information_schema.tables
            WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"""
     )
     public_tables = [row[0] for row in cursor.fetchall()]
     mapping_name = column_mapping_table_name(table_name)
-    if public_relation_exists(cursor, mapping_name):
+    if not allow_existing and public_relation_exists(cursor, mapping_name):
         return False
     cursor.execute("SELECT to_regclass(%s)", ("dataset_importer_v2.dataset_registry",))
     if cursor.fetchone()[0] is not None:
         cursor.execute(
             sql.SQL(
-                "SELECT 1 FROM dataset_importer_v2.dataset_registry WHERE target_table = %s OR columns_table = %s"
+                """SELECT target_table, columns_table, status
+                   FROM dataset_importer_v2.dataset_registry
+                   WHERE target_table = %s OR columns_table = %s"""
             ),
             (table_name, mapping_name),
         )
-        if cursor.fetchone():
-            return False
+        for claim in cursor.fetchall():
+            if not allow_existing or claim != (table_name, mapping_name, "active"):
+                return False
     return not any(
         existing != table_name and column_mapping_table_name(existing) == mapping_name
         for existing in public_tables
@@ -633,7 +639,9 @@ def apply_batch(cursor, batch, table_name, mapping, goal, plan):
         insert_values,
         batch.table,
     )
-    identity_columns = [mapping[field] for field in plan["identity_fields"]]
+    identity_columns = (
+        [] if empty_noop else [mapping[field] for field in plan["identity_fields"]]
+    )
     if goal in {"create", "append"}:
         cursor.execute(insert_statement, (import_id,))
         if cursor.rowcount != plan["added"]:
@@ -717,3 +725,100 @@ def apply_batch(cursor, batch, table_name, mapping, goal, plan):
                 raise ImportValidationError(
                     "The applied deletion count did not match the reviewed import. Review again."
                 )
+
+
+def ingest(
+    db,
+    table_name,
+    rows,
+    *,
+    strategy="merge",
+    identity_fields=None,
+    update_policy="imported",
+    prepare_target=None,
+):
+    """Write prepared records atomically and return V2 change counts.
+
+    Pass a Windmill PostgreSQL resource or connection string, the exact public
+    table name, and dictionaries keyed by original source field names. Merge
+    creates a missing dataset after checking the same one to three identity
+    fields required on retries. Append requires an existing table. Create
+    requires a new table. Sync deletes unmatched rows and rejects empty input.
+
+    With imported values preferred, omitted keys preserve existing values,
+    None clears a value and "" stores empty text. The existing policy leaves
+    matches untouched. The optional prepare_target(cursor, name, mapping, rows)
+    hook may reconcile historical keys on an existing, locked Merge target
+    before matching. It must leave primary keys and mappings intact and return
+    the number of added columns, if any. Exceptions roll back the entire write.
+    """
+    if strategy not in VALID_GOALS:
+        raise ImportValidationError("Choose Create, Append, Merge, or Sync.")
+    if update_policy not in VALID_POLICIES:
+        raise ImportValidationError("Choose an update policy.")
+    if (
+        not table_name.strip()
+        or len(table_name.encode()) > 63
+        or len(column_mapping_table_name(table_name).encode()) > 63
+        or table_name.endswith(AUXILIARY_SUFFIXES)
+    ):
+        raise ImportValidationError("Invalid or reserved dataset name.")
+    if prepare_target and strategy != "merge":
+        raise ImportValidationError("Target preparation requires Merge.")
+    if isinstance(identity_fields, str):
+        raise ImportValidationError("Supply a list of identity fields.")
+    selected = list(identity_fields or []) if strategy in {"merge", "sync"} else []
+    rows = list(rows)
+    with connect(connection_info(db)) as conn, conn.cursor() as cursor:
+        exists = public_relation_exists(cursor, table_name)
+        if exists:
+            if strategy == "create" or not dataset_is_eligible(cursor, table_name):
+                raise ImportValidationError(
+                    "The dataset already exists or is incompatible."
+                )
+            lock_target(cursor, table_name)
+        elif strategy not in {"create", "merge"} or not rows:
+            raise ImportValidationError(
+                "Select an existing dataset for this operation."
+            )
+        if not mapping_name_is_available(cursor, table_name, allow_existing=exists):
+            raise ImportValidationError(
+                "The dataset name or column mapping is reserved."
+            )
+
+        mapping = source_mapping(
+            rows,
+            dataset_mapping(cursor, table_name) if exists else {},
+            fetch_table_columns(cursor, table_name, schema="public") if exists else {},
+        )
+        # A private relation keeps script runs independent of upload sessions.
+        cursor.execute("""CREATE TEMP TABLE ingest_rows (
+            import_id UUID NOT NULL, row_ordinal INTEGER PRIMARY KEY,
+            payload JSONB NOT NULL
+        ) ON COMMIT DROP""")
+        batch = Batch(sql.Identifier("pg_temp", "ingest_rows"), uuid4())
+        stage_rows(cursor, batch, rows, mapping)
+        extra_columns = 0
+        if strategy == "merge" and not exists:
+            validate_incoming(cursor, batch, mapping, selected)
+        if prepare_target and exists and rows:
+            extra_columns = prepare_target(cursor, table_name, mapping, rows) or 0
+
+        goal = strategy if exists else "create"
+        plan = plan_batch(
+            cursor, batch, table_name, mapping, goal, selected, update_policy
+        )
+        apply_batch(cursor, batch, table_name, mapping, goal, plan)
+        counts = {
+            key: plan[key]
+            for key in (
+                "added",
+                "updated",
+                "deleted",
+                "unchanged",
+                "columns_added",
+                "final_count",
+            )
+        }
+        counts["columns_added"] += extra_columns
+        return counts
