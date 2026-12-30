@@ -43,6 +43,7 @@ h2 {
   margin-bottom: 10px;
 }
 .goal-heading {
+  margin-bottom: 20px;
   font-size: 1.4rem;
 }
 .lede {
@@ -414,8 +415,19 @@ button:disabled {
 }
 @media (max-width: 480px) {
   .goal-card {
-    gap: 10px;
-    padding: 8px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0 12px;
+    padding: 12px;
+  }
+  .goal-card img {
+    width: clamp(88px, 25vw, 112px);
+  }
+  .goal-card > span {
+    display: contents;
+  }
+  .goal-card > span > span {
+    grid-column: 1 / -1;
   }
 }
 @media (max-width: 650px) {
