@@ -12,6 +12,7 @@ from f.common_logic.dataset_importer_v2 import (
     stage_import,
 )
 from f.export.postgres_to_file.postgres_to_csv import main as export_csv
+from f.export.postgres_to_file.postgres_to_geojson import main as export_geojson
 
 
 def run_import(db, goal, name, contents, identity=None):
@@ -23,9 +24,12 @@ def run_import(db, goal, name, contents, identity=None):
     return preview
 
 
+@pytest.mark.parametrize(
+    "export, extension", [(export_csv, "csv"), (export_geojson, "geojson")]
+)
 @pytest.mark.parametrize("source_ids", [False, True])
 def test_edit_existing_rows_without_schema_or_identity_drift(
-    mock_db_dict, tmp_path, monkeypatch, source_ids
+    mock_db_dict, tmp_path, monkeypatch, source_ids, export, extension
 ):
     monkeypatch.setenv("DATASET_IMPORTER_DATALAKE_ROOT", str(tmp_path))
     db = mock_db_dict
@@ -68,10 +72,10 @@ def test_edit_existing_rows_without_schema_or_identity_drift(
         if source_ids:
             assert ("_id", "source_id") in mapping
             assert ("source_id", "source_id_001") in mapping
-        export_csv(db, "survey", str(tmp_path), editable=True)
-        path = tmp_path / "survey.editable.csv"
+        export(db, "survey", str(tmp_path))
+        path = tmp_path / f"survey.{extension}"
         contents = path.read_bytes()
-        preview = run_import(db, "reimport", path.name, contents)
+        preview = run_import(db, "merge", path.name, contents, ["_gc_id"])
         assert preview["unchanged"] == 2
         assert all(
             preview[k] == 0 for k in ("added", "updated", "deleted", "columns_added")
@@ -79,7 +83,7 @@ def test_edit_existing_rows_without_schema_or_identity_drift(
         assert snapshot() == (records, mapping)
 
         edited = contents.replace(b"Heron", b"Egret")
-        preview = run_import(db, "reimport", path.name, edited)
+        preview = run_import(db, "merge", path.name, edited, ["_gc_id"])
         assert preview["updated"] == preview["unchanged"] == 1
         assert all(preview[k] == 0 for k in ("added", "deleted", "columns_added"))
         expected = [
@@ -92,3 +96,16 @@ def test_edit_existing_rows_without_schema_or_identity_drift(
             assert preview["added"] == preview["columns_added"] == 0
             assert preview["updated"] == 1
             assert snapshot() == (records, mapping)
+
+
+def test_nonspatial_geojson_round_trip_does_not_add_geometry(
+    mock_db_dict, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("DATASET_IMPORTER_DATALAKE_ROOT", str(tmp_path))
+    db = mock_db_dict
+    run_import(db, "create", "observations.csv", b"Bird Name\nHeron\n")
+    export_geojson(db, "survey", str(tmp_path))
+    path = tmp_path / "survey.geojson"
+    plan = run_import(db, "merge", path.name, path.read_bytes(), ["_gc_id"])
+    assert plan["unchanged"] == 1
+    assert plan["added"] == plan["updated"] == plan["columns_added"] == 0

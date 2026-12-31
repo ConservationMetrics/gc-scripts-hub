@@ -1,7 +1,8 @@
 summary: 'Export: Postgres to CSV'
 description: >-
   This script connects to a PostgreSQL database, retrieves all entries from a
-  specified table, and converts the data into a CSV file.
+  specified table, and converts the data into a CSV file. Warehouse _id is
+  exported as _gc_id for matching rows in Dataset Importer.
 lock: '!inline f/export/postgres_to_file/postgres_to_csv.script.lock'
 concurrency_time_window_s: 0
 kind: script
@@ -12,7 +13,6 @@ schema:
     - db
     - db_table_name
     - storage_path
-    - editable
   properties:
     db:
       type: object
@@ -35,13 +35,6 @@ schema:
         will be named after the database table name.
       default: /persistent-storage/datalake/exports
       originalType: string
-    editable:
-      type: boolean
-      title: Editable
-      description: >-
-        Export a separate .editable.csv for updating the same dataset in Dataset
-        Importer V2. Keep the _gc_id column unchanged when editing.
-      default: false
   required:
     - db
     - db_table_name

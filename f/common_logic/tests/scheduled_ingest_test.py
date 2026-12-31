@@ -252,21 +252,15 @@ def test_unowned_key_returning_after_first_merge(db, field, column):
     assert sql(db, "SELECT count(*) FROM records") == [(2,)]
 
 
-def test_scheduled_merge_never_treats_external_gc_id_as_warehouse_key(db):
-    args = dict(
-        db=db,
-        table_name="records",
-        rows=[{"_gc_id": "external", "note": "first"}],
-        identity_fields=["_gc_id"],
-    )
-    assert ingest(**args)["added"] == 1
-    key, source = sql(db, "SELECT _id, _gc_id FROM records")[0]
-    assert key != source == "external"
-    args["rows"][0]["note"] = "second"
-    assert ingest(**args)["updated"] == 1
-    assert sql(db, "SELECT _id, note FROM records") == [(key, "second")]
-    with pytest.raises(ImportValidationError, match="Merge"):
-        ingest(**args, strategy="reimport")
+def test_reserved_warehouse_key_cannot_be_assigned_by_connector(db):
+    with pytest.raises(ImportValidationError, match="_gc_id"):
+        ingest(
+            db=db,
+            table_name="records",
+            rows=[{"_gc_id": "external", "docId": "123"}],
+            identity_fields=["docId"],
+        )
+    assert sql(db, "SELECT to_regclass('public.records')") == [(None,)]
 
 
 def test_unmapped_corroboration_only_blocks_matching_nonblank_values(db):

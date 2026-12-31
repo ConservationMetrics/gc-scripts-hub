@@ -43,9 +43,8 @@ The feature is comprised of a multi-step upload journey. The user navigates betw
    2. **Append** to an existing dataset. Do not match, update, nor remove any existing records.
    3. **Sync** an existing dataset. Match and update records, add new records, and **remove** **existing records** not present in the import.
    4. **Merge** into an existing dataset. Match and update records, add new records, and **keep** **existing** **records** not present in the import.
-   5. **Reimport** an edited Guardian Connector CSV. Match existing records by their warehouse IDs and apply edits.
 2. Name your new dataset (conditional on `1A`)
-3. Select target dataset (conditional on `1B OR 1C OR 1D OR 1E`)
+3. Select target dataset (conditional on `1B OR 1C OR 1D`)
 4. Upload your data (required)
 5. Choose record identity (conditional on `1C or 1D`)
    1. Select one or more uniqueness column(s), in order.
@@ -103,7 +102,7 @@ UPLOAD:
   1: I can "drop to upload" with a visible target drop area and hint text
   2: I can "click to upload" which triggers the OS file browser on my device
   2-1: My OS file browser represents accepted file types (e.g. via the html `accept` property)
-  3: For goals other than Reimport, accepted file types are CSV, GeoJSON, GPX, GeoPackage, JSON, KML, Shapefile (.zip), XLS, XLSX, and SMART XML
+  3: Accepted file types are CSV, GeoJSON, GPX, GeoPackage, JSON, KML, Shapefile (.zip), XLS, XLSX, and SMART XML
   4: If I drag or upload an invalid file type, I see a helpful error
   5: A GeoPackage’s spatial layers are combined into one dataset. Non-spatial tables are skipped, and each record retains its source layer in `__geopackage_layer`
   6: JSON expects a non-empty top level array of objects
@@ -129,22 +128,17 @@ ZIP:
   4: If I upload a zip containing multiple files to a new dataset, I am notified that rows are append-only and will not be deduplicated or merged.
 ```
 
-## Reimport an editable CSV
-
-I want to correct records in a spreadsheet and return them to the same dataset even when my original upload had no identifying field.
+## Guardian Connector exports
 
 ```yaml
-REIMPORT:
-  1: Only explicit Reimport accepts an editable CSV as warehouse edits. In ordinary uploads, `_gc_id` remains source data.
-  2: The file picker and backend accept CSV only. The upload step explains how to get an editable export.
-  3: Skip identity and policy selection. Show the fixed `_gc_id → _id` match and imported policy in Review.
-  4: Each uploaded `_gc_id` must be populated, unique in the CSV and present in the selected dataset.
-  5: Reject raw `_id` headers and targets with a physical `_gc_id` column.
-  6: Other headers refer to existing stored column names exactly. Reject unknown columns and preserve source mappings.
-  7: Only update uploaded cells on matched rows. Preserve warehouse IDs, omitted rows and omitted columns.
-  8: An unquoted blank cell means SQL NULL. A quoted empty string means empty text.
-  9: Previewing an unchanged editable CSV on the original unchanged dataset reports zero additions, updates, deletions and new columns.
-  10: Revalidate at confirmation and roll back all edits on error.
+EXPORT:
+  1: Reserve _gc_id for the warehouse key. A file containing this field uses stored column names on an existing target, preserving the source mapping.
+  2: Create and Append generate new warehouse keys regardless of the exported IDs.
+  3: Merge and Sync offer _gc_id → _id in the existing identity dropdown without preselection.
+  4: When _gc_id participates in an identity, require complete, unique uploaded combinations and reject any combination absent from the target.
+  5: When matching by other fields, ignore incoming _gc_id values. Never write an uploaded warehouse key.
+  6: An unchanged exported CSV merged into its unchanged dataset by _gc_id produces zero row and schema changes.
+  7: In exported CSV, an unquoted blank is NULL and a quoted empty string is empty text.
 ```
 
 ## Record identity
@@ -265,10 +259,10 @@ DATA:
   1-2: While a new dataset is staged, another import cannot create a dataset with the same name
   2: Perform import validation, change counting, and record matching in PostgreSQL using staging tables and SQL operations; do not load either the imported dataset or target dataset into application memory for comparison.
   3: Spatial imports preserve geometry type and spatial position
-  3-1: For ordinary uploads, if a tabular file has longitude and latitude columns, use them to place records on the map; warn me when coordinates are incomplete or invalid
+  3-1: If a tabular file has longitude and latitude columns, use them to place records on the map; warn me when coordinates are incomplete or invalid
   3-2: The preview shows how many imported records have valid map geometry
   3-3: GeoJSON GeometryCollection is not supported; show a helpful error instead of importing it
-  4: For ordinary uploads, source column names are converted to stable, SQL-safe stored column names per established convention.
+  4: Source column names are converted to stable, SQL-safe stored column names per established convention.
   4-1: If source column mapping does not exist for a dataset, it is created
   4-2: If two source column names would become the same stored column name, both fields are imported as distinct columns and stay distinct on later imports.
   4-3: If a dataset already has a column-name map, imports reuse it so the same fields stay connected
