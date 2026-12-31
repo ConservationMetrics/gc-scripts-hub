@@ -52,10 +52,10 @@ def job(mocked_responses, pg_database, tmp_path, monkeypatch):
     return run
 
 
-def interactive(db, goal, contents):
+def interactive(db, goal, contents, identity="_id"):
     upload = {"name": "survey.csv", "data": base64.b64encode(contents).decode()}
     staged = stage_import(db, upload, goal, "survey")
-    keys = ["_id"] if goal == "merge" else []
+    keys = [identity] if goal == "merge" else []
     preview = preview_import(db, staged["import_id"], keys)
     assert apply_import(db, staged["import_id"], preview["preview_id"])["success"]
     return preview
@@ -179,7 +179,7 @@ def test_multiple_pages_and_wide_form_retry(job, warehouse):
     ).fetchone() == (1001, 1001, "159")
 
 
-def test_editable_warehouse_export_between_scheduled_pulls(
+def test_warehouse_export_between_scheduled_pulls(
     job, pg_database, warehouse, tmp_path
 ):
     job([{"_id": 11, "species": "Jaguar"}])
@@ -192,10 +192,10 @@ def test_editable_warehouse_export_between_scheduled_pulls(
 
     original = snapshot()
     columns = warehouse.execute("SELECT * FROM survey LIMIT 0").description
-    export_csv(pg_database, "survey", str(tmp_path), editable=True)
-    saved = (tmp_path / "survey.editable.csv").read_bytes()
+    export_csv(pg_database, "survey", str(tmp_path))
+    saved = (tmp_path / "survey.csv").read_bytes()
     edited = saved.replace(b"Jaguar", b"Panthera onca").replace(b"manual", b"reviewed")
-    preview = interactive(pg_database, "reimport", edited)
+    preview = interactive(pg_database, "merge", edited, identity="_gc_id")
     assert preview["updated"] == 2
     assert preview["added"] == preview["deleted"] == preview["columns_added"] == 0
     assert warehouse.execute(
