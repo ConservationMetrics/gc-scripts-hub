@@ -1,15 +1,16 @@
 {
   "appendLabel": "Append",
-  "appendDescription": "every incoming record to an existing dataset.",
+  "appendDescription": "Add every record from your file to the end of an existing dataset.",
   "appTitle": "Dataset importer",
   "goalAriaLabel": "Import goal",
   "goalHeading": "What's your goal?",
   "createLabel": "Create",
-  "createDescription": "a new dataset from this import.",
+  "createDescription": "Start a brand-new dataset in Guardian Connector using the records in your file.",
   "mergeLabel": "Merge",
-  "mergeDescription": "records into an existing dataset and preserve unmatched records.",
   "syncLabel": "Sync",
-  "syncDescription": "an existing dataset, including removal of absent records.",
+  "chooseMatchingRecords": "For existing records, choose to keep old values or use new ones.",
+  "mergeUnmatched": "Keep existing records that are not in your file.",
+  "syncUnmatched": "existing records that are not in your file.",
   "syncConfirmOne": "Sync will delete {count} record from {dataset}. Continue?",
   "syncConfirmOther": "Sync will delete {count} records from {dataset}. Continue?",
   "syncWarningOne": "Sync will permanently delete {count} unmatched record from {dataset}.",
@@ -88,5 +89,10 @@
   "progressAriaLabel": "Import progress",
   "reviewMapping": "Field mappings",
   "mappingSource": "Uploaded field",
-  "mappingStored": "Stored column"
+  "mappingStored": "Stored column",
+  "appendWarning": "this can create duplicates.",
+  "syncDelete": "Permanently delete",
+  "appendWarningPrefix": "Does not check for matches, so",
+  "addNewRecords": "Add new records from your file.",
+  "syncDescription": "Make an existing dataset match your file."
 }

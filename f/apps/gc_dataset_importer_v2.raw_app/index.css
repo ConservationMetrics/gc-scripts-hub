@@ -43,6 +43,7 @@ h2 {
   margin-bottom: 10px;
 }
 .goal-heading {
+  margin-bottom: 20px;
   font-size: 1.4rem;
 }
 .lede {
@@ -110,7 +111,7 @@ section {
 .goal-grid {
   display: grid;
   gap: 14px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
 }
 .goal-card {
   align-items: center;
@@ -120,14 +121,12 @@ section {
   color: #10213f;
   display: flex;
   gap: 16px;
-  min-height: 180px;
+  cursor: pointer;
   padding: 12px;
   position: relative;
   text-align: left;
 }
-.goal-card {
-  cursor: pointer;
-}
+
 .goal-card input {
   height: 1px;
   opacity: 0;
@@ -139,12 +138,13 @@ section {
   outline-offset: 3px;
 }
 .goal-card img {
-  height: 150px;
-  object-fit: contain;
-  width: 150px;
+  width: clamp(84px, 18vw, 144px);
+  flex: none;
 }
-.goal-card span {
-  color: #60708a;
+.goal-point {
+  display: block;
+  margin-top: 6px;
+  color: #48607b;
   line-height: 1.4;
 }
 .goal-card strong {
@@ -413,6 +413,23 @@ button:disabled {
   padding: 0;
   text-decoration: underline;
 }
+@media (max-width: 480px) {
+  .goal-card {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0 12px;
+    padding: 12px;
+  }
+  .goal-card img {
+    width: clamp(88px, 25vw, 112px);
+  }
+  .goal-card > span {
+    display: contents;
+  }
+  .goal-card > span > span {
+    grid-column: 1 / -1;
+  }
+}
 @media (max-width: 650px) {
   .app-shell {
     padding: 28px 16px;
@@ -421,7 +438,6 @@ button:disabled {
     left: calc(50% + 16px);
     right: calc(-50% + 16px);
   }
-  .goal-grid,
   .review-grid,
   .review-summary {
     grid-template-columns: 1fr;
@@ -429,10 +445,6 @@ button:disabled {
   section {
     min-height: 390px;
     padding: 24px;
-  }
-  .goal-card img {
-    height: 105px;
-    width: 105px;
   }
 }
 

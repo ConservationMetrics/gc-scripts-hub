@@ -61,31 +61,47 @@ const goals: Array<{
   id: Goal;
   icon: string;
   label: string;
-  description: string;
+  description: ReactNode[];
 }> = [
   {
     id: "create",
     icon: createIcon,
     label: strings.createLabel,
-    description: strings.createDescription,
+    description: [strings.createDescription],
   },
   {
     id: "append",
     icon: appendIcon,
     label: strings.appendLabel,
-    description: strings.appendDescription,
+    description: [
+      strings.appendDescription,
+      <span key="duplicates">
+        {strings.appendWarningPrefix} <strong>{strings.appendWarning}</strong>
+      </span>,
+    ],
   },
   {
     id: "merge",
     icon: mergeIcon,
     label: strings.mergeLabel,
-    description: strings.mergeDescription,
+    description: [
+      strings.addNewRecords,
+      strings.mergeUnmatched,
+      strings.chooseMatchingRecords,
+    ],
   },
   {
     id: "sync",
     icon: syncIcon,
     label: strings.syncLabel,
-    description: strings.syncDescription,
+    description: [
+      strings.syncDescription,
+      strings.addNewRecords,
+      strings.chooseMatchingRecords,
+      <span key="delete">
+        <strong>{strings.syncDelete}</strong> {strings.syncUnmatched}
+      </span>,
+    ],
   },
 ];
 
@@ -510,6 +526,10 @@ export default function App() {
                 key={option.id}
               >
                 <input
+                  aria-labelledby={`title-${option.id}`}
+                  aria-describedby={option.description
+                    .map((_, i) => `goal-${option.id}-${i}`)
+                    .join(" ")}
                   checked={goal === option.id}
                   name="goal"
                   onChange={() => chooseGoal(option.id)}
@@ -517,7 +537,18 @@ export default function App() {
                 />
                 <img alt="" src={option.icon} />
                 <span>
-                  <strong>{option.label}</strong> {option.description}
+                  <strong id={`title-${option.id}`}>{option.label}</strong>
+                  <span>
+                    {option.description.map((line, i) => (
+                      <span
+                        className="goal-point"
+                        key={i}
+                        id={`goal-${option.id}-${i}`}
+                      >
+                        {line}
+                      </span>
+                    ))}
+                  </span>
                 </span>
               </label>
             ))}

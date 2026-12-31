@@ -123,6 +123,30 @@ describe("Dataset importer", () => {
     expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
   });
 
+  it("explains duplicates, matching records and deletions before selection", async () => {
+    render(<App />);
+    await waitFor(() => expect(mockedBackend.list_datasets).toHaveBeenCalled());
+
+    expect(
+      screen.getByRole("radio", { name: "Create" }),
+    ).toHaveAccessibleDescription(/brand-new dataset in Guardian Connector/);
+    expect(
+      screen.getByRole("radio", { name: "Append" }),
+    ).toHaveAccessibleDescription(
+      /Does not check for matches, so this can create duplicates/,
+    );
+    expect(
+      screen.getByRole("radio", { name: "Merge" }),
+    ).toHaveAccessibleDescription(
+      /Add new records.*Keep existing records that are not in your file.*keep old values or use new ones/,
+    );
+    expect(
+      screen.getByRole("radio", { name: "Sync" }),
+    ).toHaveAccessibleDescription(
+      /Add new records.*keep old values or use new ones.*Permanently delete existing records that are not in your file/,
+    );
+  });
+
   it("uses the conditional identity journey", async () => {
     render(<App />);
     await waitFor(() => expect(mockedBackend.list_datasets).toHaveBeenCalled());
