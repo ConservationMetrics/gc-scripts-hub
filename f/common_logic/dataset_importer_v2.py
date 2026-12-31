@@ -34,6 +34,7 @@ from f.common_logic.ingest import (
     _dataset_is_eligible,
     _dataset_mapping,
     _json_value,
+    _lock_dataset_name,
     _lock_target,
     _mapping_name_is_available,
     _normalize_dataset_name,
@@ -973,6 +974,8 @@ def stage_import(db, uploaded_file, goal, target_table, replace_import_id=None):
                     ).format(sql.Identifier(SCHEMA)),
                     (replace_import_id,),
                 )
+        if goal == "create":
+            _lock_dataset_name(cursor, table_name)
         exists = _public_relation_exists(cursor, table_name)
         if goal == "create" and exists:
             raise ImportValidationError("A dataset with this name already exists.")
