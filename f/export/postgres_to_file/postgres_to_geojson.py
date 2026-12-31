@@ -52,18 +52,17 @@ def format_data_as_geojson(data):
     """
 
     columns, rows = data
+    if "_id" in columns and "_gc_id" in columns:
+        raise ValueError("Rename the stored _gc_id column before exporting this table.")
     features = []
     for row in rows:
         properties = {}
         geometry = {}
-        feature_id = None
-
-        # The expected schema here is that geometry columns are prefixed with "g__"
-        # If an "_id" column is present, it is used as the feature id
-        # All other columns are treated as properties
+        # The importer treats Feature.id as a source field. Keep warehouse
+        # identity in properties under the same name as the CSV export.
         for col, value in zip(columns, row):
             if col == "_id":
-                feature_id = value
+                properties["_gc_id"] = value
             elif col == "g__coordinates":
                 if value:
                     geometry["coordinates"] = json.loads(value)
@@ -76,9 +75,8 @@ def format_data_as_geojson(data):
 
         feature = {
             "type": "Feature",
-            "id": feature_id,
             "properties": properties,
-            "geometry": geometry,
+            "geometry": geometry if geometry.get("type") else None,
         }
         features.append(feature)
 

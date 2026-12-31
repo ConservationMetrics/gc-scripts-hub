@@ -2,7 +2,8 @@ summary: 'Export: Postgres to GeoJSON'
 description: >-
   This script connects to a PostgreSQL database, retrieves all entries from a
   specified table, and converts the data into GeoJSON format. The script assumes
-  that the geometry fields are properly formatted for GeoJSON.
+  that the geometry fields are properly formatted for GeoJSON. Warehouse _id
+  is exported as properties._gc_id for matching rows in Dataset Importer.
 lock: '!inline f/export/postgres_to_file/postgres_to_geojson.script.lock'
 concurrency_time_window_s: 0
 kind: script
