@@ -697,6 +697,30 @@ def _scheduled_target(cursor, table_name):
     return _lock_target(cursor, table_name)
 
 
+def _check_unowned_identity(
+    cursor, relation, table_name, existing, columns, field, stored
+):
+    # Older interactive imports did not persist uploaded _id mappings. Reproduce
+    # their choice, including suffixes, without a mapping added on a prior run.
+    # The same ambiguity applies to an untracked connector identity column.
+    other_fields = {key: value for key, value in existing.items() if key != field}
+    candidate = _source_mapping([{field: None}], other_fields, columns)[field]
+    if candidate not in columns or candidate == stored:
+        return
+    cursor.execute(
+        sql.SQL("SELECT 1 FROM {} t JOIN {} s ON t.{}::text = ({}) LIMIT 1").format(
+            _quoted_table(table_name),
+            relation,
+            sql.Identifier(candidate),
+            _identity_value(stored, "s", staged=True),
+        )
+    )
+    if cursor.fetchone():
+        raise ImportValidationError(
+            f"Ambiguous {candidate}. Verify the mapping for '{field}' before retrying."
+        )
+
+
 def _recover_legacy_keys(cursor, relation, table_name, column, field, verified):
     """Only an incoming match under a documented legacy convention permits backfill."""
     target = _quoted_table(table_name)
@@ -797,26 +821,16 @@ def ingest(
                 copy.write_row(record)
 
         cursor.execute("ANALYZE pg_temp.ingest_rows")
-        if (
-            "_id" in identity_fields
-            and "source_id" in columns
-            and "source_id" not in existing.values()
-        ):
-            # Older interactive imports did not persist the uploaded _id mapping.
-            # A matching value in an unowned column needs human confirmation.
-            cursor.execute(
-                sql.SQL(
-                    "SELECT 1 FROM {} t JOIN {} s ON t.source_id::text = ({}) LIMIT 1"
-                ).format(
-                    _quoted_table(table_name),
-                    relation,
-                    _identity_value(mapping["_id"], "s", staged=True),
-                )
+        if len(identity_fields) == 1 and columns:
+            _check_unowned_identity(
+                cursor,
+                relation,
+                table_name,
+                existing,
+                columns,
+                identity_fields[0],
+                identity[0],
             )
-            if cursor.fetchone():
-                raise ImportValidationError(
-                    "Ambiguous source_id. Verify the mapping for '_id' before retrying."
-                )
 
         columns_added = len(set(mapping.values()) - columns.keys())
         target = _prepare_target(

@@ -225,3 +225,28 @@ def test_conflicting_corroboration_never_updates_another_record(db):
     with pytest.raises(ImportValidationError, match="root"):
         merge(db, [{"_id": "12", "root": "A"}])
     assert sql(db, "SELECT source_id, root FROM records") == [("11", "A")]
+
+
+@pytest.mark.parametrize(
+    "field, column", [("_id", "source_id_001"), ("docId", "docId")]
+)
+def test_unowned_key_returning_after_first_merge(db, field, column):
+    sql(
+        db,
+        f"""
+        CREATE TABLE records (_id TEXT PRIMARY KEY, source_id TEXT, "{column}" TEXT);
+        INSERT INTO records VALUES ('G', 'question', '123');
+        CREATE TABLE records__columns (original_column TEXT, sql_column TEXT);
+        INSERT INTO records__columns VALUES ('source_id', 'source_id')
+    """,
+    )
+    for key in ("123", "456", "123"):
+        args = dict(
+            db=db, table_name="records", rows=[{field: key}], identity_fields=[field]
+        )
+        if key == "123":
+            with pytest.raises(ImportValidationError, match=f"Ambiguous {column}"):
+                ingest(**args)
+        else:
+            assert ingest(**args)["added"] == 1
+    assert sql(db, "SELECT count(*) FROM records") == [(2,)]

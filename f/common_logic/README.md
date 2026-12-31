@@ -54,7 +54,7 @@ interactive uploads never perform this recovery.
 An optional `corroborating_field` names another stable, unique source field.
 Populated conflicting values stop the transaction and never select a match.
 The job also stops on ambiguous identities, conflicting mappings or an
-incoming ID already present in an unmapped `source_id` column. Check the
+incoming single-field identity already present in an unmapped candidate column. Check the
 sidecar against the actual dataset before retrying. Older interactive imports
 could omit the mapping for uploaded `_id`, so confirm its destination before
 adding the missing mapping. Do not infer provenance from the key's shape.
