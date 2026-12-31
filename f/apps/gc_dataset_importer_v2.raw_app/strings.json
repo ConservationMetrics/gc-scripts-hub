@@ -8,7 +8,7 @@
   "createDescription": "Start a brand-new dataset in Guardian Connector using the records in your file.",
   "mergeLabel": "Merge",
   "syncLabel": "Sync",
-  "chooseMatchingRecords": "For records that already exist, you'll pick a column to match them (like ID or email) and choose whether to keep old values or use new ones.",
+  "chooseMatchingRecords": "For existing records, choose to keep old values or use new ones.",
   "mergeUnmatched": "Keep existing records that are not in your file.",
   "syncUnmatched": "existing records that are not in your file.",
   "syncConfirmOne": "Sync will delete {count} record from {dataset}. Continue?",
