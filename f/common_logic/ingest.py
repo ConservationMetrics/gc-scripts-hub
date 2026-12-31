@@ -302,6 +302,7 @@ def _ensure_dataset_mapping(cursor, table_name, mapping):
 
 
 def _identity_stored(source_mapping, selected):
+    """Resolve identity fields through the caller’s validated staging mapping."""
     if not selected or len(selected) > 3 or len(set(selected)) != len(selected):
         raise ImportValidationError(
             "Select one to three distinct record identity fields."
@@ -556,6 +557,40 @@ def _prepare_target(cursor, table_name, goal, mapping, *, locked_columns=None):
     return target_columns
 
 
+def _update_matches(cursor, relation, import_id, table_name, columns, condition, expected):
+    """Update supplied cells for matches only. Warehouse keys are immutable."""
+    assignments = sql.SQL(", ").join(
+        sql.SQL(
+            "{} = CASE WHEN s.payload ? {} THEN s.payload ->> {} ELSE t.{} END"
+        ).format(
+            sql.Identifier(column),
+            sql.Literal(column),
+            sql.Literal(column),
+            sql.Identifier(column),
+        )
+        for column in columns
+        if column != "_id"
+    )
+    if assignments:
+        changes = _changes(columns, columns)
+        cursor.execute(
+            sql.SQL(
+                "UPDATE {} t SET {} FROM {} s WHERE s.import_id = %s AND {} AND ({})"
+            ).format(
+                _quoted_table(table_name),
+                assignments,
+                relation,
+                condition,
+                changes,
+            ),
+            (import_id,),
+        )
+        if cursor.rowcount != expected:
+            raise ImportValidationError(
+                "The applied update count did not match the reviewed import. Review again."
+            )
+
+
 def _write_rows(cursor, relation, import_id, table_name, goal, mapping, plan):
     """Apply staged values under the caller's transaction and check planned counts."""
     if not plan["source_count"]:
@@ -580,36 +615,9 @@ def _write_rows(cursor, relation, import_id, table_name, goal, mapping, plan):
             _quoted_table(table_name), condition
         )
         if plan["update_policy"] == "imported":
-            assignments = sql.SQL(", ").join(
-                sql.SQL(
-                    "{} = CASE WHEN s.payload ? {} THEN s.payload ->> {} ELSE t.{} END"
-                ).format(
-                    sql.Identifier(column),
-                    sql.Literal(column),
-                    sql.Literal(column),
-                    sql.Identifier(column),
-                )
-                for column in columns
-                if column != "_id"
+            _update_matches(
+                cursor, relation, import_id, table_name, columns, condition, plan["updated"]
             )
-            if assignments:
-                changes = _changes(columns, columns)
-                cursor.execute(
-                    sql.SQL(
-                        "UPDATE {} t SET {} FROM {} s WHERE s.import_id = %s AND {} AND ({})"
-                    ).format(
-                        _quoted_table(table_name),
-                        assignments,
-                        relation,
-                        condition,
-                        changes,
-                    ),
-                    (import_id,),
-                )
-                if cursor.rowcount != plan["updated"]:
-                    raise ImportValidationError(
-                        "The applied update count did not match the reviewed import. Review again."
-                    )
     cursor.execute(
         sql.SQL(
             "INSERT INTO {} ({}) SELECT {} FROM {} s WHERE s.import_id = %s{} ORDER BY s.row_ordinal"
