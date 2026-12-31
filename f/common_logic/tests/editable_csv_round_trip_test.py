@@ -6,7 +6,11 @@ import json
 import psycopg
 import pytest
 
-from f.common_logic.dataset_importer_v2 import apply_import, preview_import, stage_import
+from f.common_logic.dataset_importer_v2 import (
+    apply_import,
+    preview_import,
+    stage_import,
+)
 from f.export.postgres_to_file.postgres_to_csv import main as export_csv
 
 
@@ -29,6 +33,9 @@ def test_edit_existing_rows_without_schema_or_identity_drift(
     for i, name in enumerate(["Heron", "Ibis"]):
         properties = {
             "Bird Name": name,
+            # Physical columns can have the same names as SQL table aliases.
+            "e": "east",
+            "t": "tree",
             "note": 'first, "quoted"\nsecond 🐦',
             "response": "" if i else None,
         }
@@ -38,16 +45,23 @@ def test_edit_existing_rows_without_schema_or_identity_drift(
             {
                 "type": "Feature",
                 "properties": properties,
-                "geometry": {"type": "Point", "coordinates": [i, 2]},
+                "geometry": (
+                    {"type": "MultiPoint", "coordinates": [[1, 2], [3, 4]]}
+                    if i
+                    else {"type": "Point", "coordinates": [i, 2]}
+                ),
             }
         )
     source = json.dumps({"type": "FeatureCollection", "features": features}).encode()
     run_import(db, "create", "survey.geojson", source)
 
     with psycopg.connect(**db, autocommit=True) as conn:
+
         def snapshot():
             records = conn.execute("SELECT * FROM survey ORDER BY _id").fetchall()
-            mapping = conn.execute("SELECT * FROM survey__columns ORDER BY 1, 2").fetchall()
+            mapping = conn.execute(
+                "SELECT * FROM survey__columns ORDER BY 1, 2"
+            ).fetchall()
             return records, mapping
 
         records, mapping = snapshot()
@@ -59,7 +73,9 @@ def test_edit_existing_rows_without_schema_or_identity_drift(
         contents = path.read_bytes()
         preview = run_import(db, "reimport", path.name, contents)
         assert preview["unchanged"] == 2
-        assert all(preview[k] == 0 for k in ("added", "updated", "deleted", "columns_added"))
+        assert all(
+            preview[k] == 0 for k in ("added", "updated", "deleted", "columns_added")
+        )
         assert snapshot() == (records, mapping)
 
         edited = contents.replace(b"Heron", b"Egret")

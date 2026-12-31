@@ -32,7 +32,9 @@ def stage(db, csv, name="edits.csv", table="records"):
 
 
 def test_update_existing_subset_only(db):
-    staged = stage(db, 'note,_gc_id,g__type,g__coordinates\n"multi\nline",A,Point,"[1,2]"')
+    staged = stage(
+        db, 'note,_gc_id,g__type,g__coordinates\n"multi\nline",A,Point,"[1,2]"'
+    )
     assert staged["eligible_identity_fields"] == ["_gc_id"]
     assert staged["source_mapping"]["_gc_id"] == "_id"
     job = staged["import_id"]
@@ -50,7 +52,9 @@ def test_update_existing_subset_only(db):
             ("A", "multi\nline", "11", "Point", "[1,2]"),
             ("B", "manual", None, None, None),
         ]
-        assert conn.execute("SELECT to_regclass('public.records__columns')").fetchone() == (None,)
+        assert conn.execute(
+            "SELECT to_regclass('public.records__columns')"
+        ).fetchone() == (None,)
 
 
 @pytest.mark.parametrize(
@@ -86,9 +90,9 @@ def test_invalid_ids_rejected_as_one_batch(db, rows, error):
     with pytest.raises(ImportValidationError, match=error):
         preview_import(db, job, ["_gc_id"])
     with psycopg.connect(db) as conn:
-        assert conn.execute("SELECT _id, note FROM records ORDER BY _id").fetchall() == [
-            ("A", "old"), ("B", "manual")
-        ]
+        assert conn.execute(
+            "SELECT _id, note FROM records ORDER BY _id"
+        ).fetchall() == [("A", "old"), ("B", "manual")]
 
 
 def test_stale_preview_and_changed_schema(db):
@@ -112,6 +116,7 @@ def test_unsupported_format_name_and_colliding_field(db):
         conn.execute("ALTER TABLE records ADD COLUMN _gc_id TEXT")
     with pytest.raises(ImportValidationError, match="already has a column"):
         stage(db, edits)
+
 
 def test_preserve_existing_geojson_and_validate_geometry_edits(db):
     with psycopg.connect(db) as conn:
@@ -138,3 +143,16 @@ def test_large_edit_with_column_names_matching_sql_aliases(db):
         assert conn.execute(
             "SELECT e, length(t) FROM records WHERE _id='A'"
         ).fetchone() == ("text", 200_000)
+
+
+def test_failed_edit_rolls_back_entire_batch(db):
+    with psycopg.connect(db) as conn:
+        conn.execute("ALTER TABLE records ADD CHECK (note <> 'invalid')")
+    job = stage(db, "_gc_id,note\nA,changed\nB,invalid")["import_id"]
+    plan = preview_import(db, job)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        apply_import(db, job, plan["preview_id"])
+    with psycopg.connect(db) as conn:
+        assert conn.execute(
+            "SELECT _id, note FROM records ORDER BY _id"
+        ).fetchall() == [("A", "old"), ("B", "manual")]
