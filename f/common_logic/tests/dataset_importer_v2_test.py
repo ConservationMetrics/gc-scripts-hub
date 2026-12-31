@@ -13,6 +13,7 @@ import psycopg
 import pytest
 
 import f.common_logic.dataset_importer_v2 as importer
+import f.common_logic.ingest as ingest
 from f.common_logic.dataset_importer_v2 import (
     ImportValidationError,
     apply_import,
@@ -1744,7 +1745,7 @@ def test_database_failure_removes_archive_and_rolls_back_target(
     def fail_mapping(*_args):
         raise RuntimeError("database failure after archival")
 
-    monkeypatch.setattr(importer, "_ensure_dataset_mapping", fail_mapping)
+    monkeypatch.setattr(ingest, "_ensure_dataset_mapping", fail_mapping)
     with pytest.raises(RuntimeError, match="database failure after archival"):
         confirm(mock_db_connection, staged, preview)
 
