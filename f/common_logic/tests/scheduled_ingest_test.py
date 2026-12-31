@@ -267,3 +267,21 @@ def test_scheduled_merge_never_treats_external_gc_id_as_warehouse_key(db):
     assert sql(db, "SELECT _id, note FROM records") == [(key, "second")]
     with pytest.raises(ImportValidationError, match="Merge"):
         ingest(**args, strategy="reimport")
+
+
+def test_unmapped_corroboration_only_blocks_matching_nonblank_values(db):
+    sql(
+        db,
+        """
+        CREATE TABLE records (_id TEXT PRIMARY KEY, root TEXT);
+        INSERT INTO records VALUES ('G', 'A'), ('H', '')
+        """,
+    )
+    with pytest.raises(ImportValidationError, match="Ambiguous root"):
+        merge(db, [{"_id": "11", "root": "A"}])
+    rows = [{"_id": "12", "root": "B"}, {"_id": "13", "root": ""}]
+    assert merge(db, rows)["added"] == 2
+    assert merge(db, rows)["added"] == 0
+    with pytest.raises(ImportValidationError, match="Ambiguous root"):
+        merge(db, [{"_id": "11", "root": "A"}])
+    assert sql(db, "SELECT count(*) FROM records") == [(4,)]

@@ -74,7 +74,8 @@ interactive uploads never perform this recovery.
 An optional `corroborating_field` names another stable, unique source field.
 Populated conflicting values stop the transaction and never select a match.
 The job also stops on ambiguous identities, conflicting mappings or an
-incoming single-field identity already present in an unmapped candidate column. Check the
-sidecar against the actual dataset before retrying. Interactive imports before mapping persistence
-could omit the mapping for uploaded `_id`, so confirm its destination before
-adding the missing mapping. Do not infer provenance from the key's shape.
+incoming ID or corroborating value already present in an unmapped candidate
+column. Check the mapping table against the dataset before retrying.
+Earlier V2 imports could store uploaded `_id` values without recording
+their destination. Confirm the column before adding any missing mapping.
+Do not infer provenance from the key's shape.

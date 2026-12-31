@@ -748,7 +748,7 @@ def _scheduled_target(cursor, table_name):
     return _lock_target(cursor, table_name)
 
 
-def _check_unowned_identity(
+def _check_unowned_field(
     cursor, relation, table_name, existing, columns, field, stored
 ):
     # Before V2 persisted uploaded _id mappings it could store the identifier
@@ -759,11 +759,14 @@ def _check_unowned_identity(
     if candidate not in columns or candidate in existing.values() or candidate == stored:
         return
     cursor.execute(
-        sql.SQL("SELECT 1 FROM {} t JOIN {} s ON t.{}::text = ({}) LIMIT 1").format(
+        sql.SQL(
+            "SELECT 1 FROM {} t JOIN {} s ON t.{}::text = ({}) WHERE {} LIMIT 1"
+        ).format(
             _quoted_table(table_name),
             relation,
             sql.Identifier(candidate),
             _identity_value(stored, "s", staged=True),
+            _identity_complete([stored], "s", staged=True),
         )
     )
     if cursor.fetchone():
@@ -873,16 +876,14 @@ def ingest(
 
         cursor.execute("ANALYZE pg_temp.ingest_rows")
         unowned = columns.keys() - {"_id"} - set(existing.values())
-        if len(identity_fields) == 1 and unowned:
-            _check_unowned_identity(
-                cursor,
-                relation,
-                table_name,
-                existing,
-                columns,
-                identity_fields[0],
-                identity[0],
-            )
+        if unowned:
+            fields = list(identity_fields) if len(identity_fields) == 1 else []
+            if corroborating_field in mapping:
+                fields.append(corroborating_field)
+            for field in fields:
+                _check_unowned_field(
+                    cursor, relation, table_name, existing, columns, field, mapping[field]
+                )
 
         columns_added = len(set(mapping.values()) - columns.keys())
         target = _prepare_target(
