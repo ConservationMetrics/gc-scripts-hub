@@ -19,8 +19,8 @@ from f.common_logic.db_operations import (
     postgresql,
     resolve_db_table_name,
 )
-from f.common_logic.file_operations import save_data_to_file
-from f.connectors.csv.csv_to_postgres import main as save_csv_to_postgres
+from f.common_logic.file_operations import _serialize_csv_cell, save_data_to_file
+from f.common_logic.ingest import ingest
 
 
 # https://hub.windmill.dev/resource_types/193/kobotoolbox_account
@@ -85,15 +85,22 @@ def main(
             file_type="csv",
         )
 
-        save_csv_to_postgres(
-            db,
-            db_table_name,
-            str(Path(db_table_name) / f"{db_table_name}.csv"),
-            attachment_root,
-            delete_csv_file=False,
-            id_column="_id",
-            use_mapping_table=True,
-            reverse_properties_separated_by="/",
+        # Match the saved CSV without reopening a file another run could replace.
+        # Blank cells are explicit NULLs. A field absent from every row is omitted.
+        fields = sorted({key for row in transformed_form_responses for key in row})
+        for index, row in enumerate(transformed_form_responses):
+            transformed_form_responses[index] = {
+                key: str(_serialize_csv_cell(row.get(key))) or None for key in fields
+            }
+        ingest(
+            db=db,
+            table_name=db_table_name,
+            rows=transformed_form_responses,
+            strategy="merge",
+            identity_fields=["_id"],
+            update_policy="imported",
+            legacy_key_field="_id",
+            corroborating_field="meta/rootUuid",
         )
         logger.info(
             f"KoboToolbox responses successfully written to database table: [{db_table_name}]"
@@ -369,6 +376,7 @@ def download_form_responses_and_attachments(
     # linked above. This assumes the API provides a stable default sort order to ensure
     # consistent pagination.
     form_submissions = []
+    seen_ids = set()
     skipped_attachments = 0
     limit = 1000
     start = 0
@@ -379,7 +387,17 @@ def download_form_responses_and_attachments(
         form_data_response.raise_for_status()
 
         data = form_data_response.json()
-        page_results = data["results"]
+        page_results = data.get("results") if isinstance(data, dict) else None
+        if not isinstance(page_results, list) or (not page_results and data.get("next")):
+            raise ValueError("Invalid KoboToolbox submission page.")
+        for submission in page_results:
+            key = submission.get("_id") if isinstance(submission, dict) else None
+            if type(key) not in (int, str) or not str(key).strip():
+                raise ValueError("Every KoboToolbox submission requires an _id.")
+            # Stop a repeating page before following another pagination link.
+            if str(key) in seen_ids:
+                raise ValueError("Duplicate KoboToolbox _id. Retry the download.")
+            seen_ids.add(str(key))
         form_submissions.extend(page_results)
 
         logger.info(

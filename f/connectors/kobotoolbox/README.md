@@ -4,6 +4,20 @@ This script fetches form metadata and survey submissions from the KoboToolbox RE
 
 **Dataset** is `use_existing_dataset` or `create_new_dataset` (default). The form shows these as "Use existing dataset" and "Enter dataset name". Entering a name creates the dataset if needed and updates it if it already exists. Existing datasets are chosen from the public tables on `db`. A new dataset name is at most 54 characters and is also the datalake subdirectory.
 
+## Scheduled Merge
+
+Existing schedules use the same inputs. Each run matches submissions by Kobo’s
+`_id` (usually stored as `source_id`) and keeps the warehouse primary key
+`_id` unchanged. To merge the saved CSV in Dataset Importer V2, select the
+uploaded `_id`. Edits can change `_uuid` without creating another row.
+
+Incoming cells replace previous values, including blanks, which become SQL
+NULL. Fields absent from the whole CSV and rows absent from the download are
+left alone. Empty downloads skip the response write. Missing or repeated
+submission IDs and conflicting matches fail the run. Check the source ID and
+`meta/rootUuid` before retrying. Files and labels are separate from the response
+transaction.
+
 ## Webhooks
 
 The script can leverage [Windmill Webhooks](https://www.windmill.dev/docs/core_concepts/webhooks) to receive survey submissions from KoboToolbox, using KoboToolbox's [REST services](https://support.kobotoolbox.org/rest_services.html).
