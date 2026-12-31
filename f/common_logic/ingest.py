@@ -659,11 +659,11 @@ def _write_rows(cursor, relation, import_id, table_name, goal, mapping, plan):
         unmatched = sql.SQL(" AND NOT EXISTS (SELECT 1 FROM {} t WHERE {})").format(
             _quoted_table(table_name), condition
         )
-        if plan["update_policy"] == "imported":
+        if columns and plan["update_policy"] == "imported":
             _update_matches(
                 cursor, relation, import_id, table_name, columns, condition, plan["updated"]
             )
-    if plan["added"]:
+    if goal in {"create", "append"} or "_gc_id" not in plan["identity_fields"]:
         cursor.execute(
             sql.SQL(
                 "INSERT INTO {} ({}) SELECT {} FROM {} s WHERE s.import_id = %s{} ORDER BY s.row_ordinal"
