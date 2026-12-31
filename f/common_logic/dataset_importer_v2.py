@@ -66,6 +66,7 @@ COORDINATE_PAIRS = (
 )
 TABULAR_GEOMETRY_TYPES = {
     "Point",
+    "MultiPoint",
     "LineString",
     "MultiLineString",
     "Polygon",
@@ -137,8 +138,9 @@ def _position_coordinates(position):
 def _normalize_geometry_coordinates(geometry_type, coordinates):
     if geometry_type == "Point":
         return _position_coordinates(coordinates)
-    if geometry_type == "LineString":
-        if not isinstance(coordinates, list) or len(coordinates) < 2:
+    if geometry_type in {"LineString", "MultiPoint"}:
+        minimum = 2 if geometry_type == "LineString" else 1
+        if not isinstance(coordinates, list) or len(coordinates) < minimum:
             return None
         positions = [_position_coordinates(position) for position in coordinates]
         return positions if all(position is not None for position in positions) else None
@@ -850,7 +852,12 @@ def _export_csv_header(contents):
         reader = csv.reader(
             StringIO(contents.decode("utf-8-sig"), newline=""), strict=True
         )
-        headers = next(reader, [])
+        try:
+            headers = next(reader, [])
+        except csv.Error:
+            # A quoted header with a different delimiter is parsed below
+            # by the ordinary CSV reader, which detects source dialects.
+            return None
         if "_gc_id" not in headers:
             return None
         # COPY treats a bare backslash-dot line as end of input on some
@@ -918,10 +925,24 @@ def _stage_export_csv(cursor, import_id, mapping, contents, expected):
         raise ImportValidationError("Invalid CSV. Check all rows before retrying.")
 
 
-def _validate_export_geometry(cursor, table_name, import_id, match_key):
+def _validate_export_geometry(cursor, table_name, import_id, source_format, match_key):
     # Existing GeoJSON can contain geometry types the CSV parser cannot create.
     # Preserve unchanged geometry verbatim when matching by warehouse key.
     changed = sql.SQL("")
+    if match_key and source_format == "geojson":
+        # GeoJSON serializes coordinate arrays afresh. A whitespace-only
+        # difference must not count as an edit or rewrite the original text.
+        cursor.execute(
+            sql.SQL(
+                "UPDATE {} s SET payload = jsonb_set(s.payload, '{{g__coordinates}}', "
+                "to_jsonb(t.g__coordinates)) FROM {} t WHERE s.import_id = %s "
+                "AND (s.payload ->> '_id') = t._id "
+                "AND (s.payload ->> 'g__coordinates') <> t.g__coordinates "
+                "AND translate(s.payload ->> 'g__coordinates', E' \\t\\n\\r', '') "
+                "= translate(t.g__coordinates, E' \\t\\n\\r', '')"
+            ).format(STAGED_ROWS, _quoted_table(table_name)),
+            (import_id,),
+        )
     if match_key:
         changed = sql.SQL(
             " AND NOT EXISTS (SELECT 1 FROM {} t WHERE (s.payload ->> '_id') = t._id "
@@ -1068,7 +1089,7 @@ def _session(cursor, import_id, lock=False):
     lock_sql = " FOR UPDATE" if lock else ""
     cursor.execute(
         sql.SQL(
-            "SELECT goal, target_table, source_mapping, status, preview, expires_at, preview_id FROM {}.import_sessions WHERE import_id = %s"
+            "SELECT goal, target_table, source_mapping, status, preview, expires_at, preview_id, source_format FROM {}.import_sessions WHERE import_id = %s"
             + lock_sql
         ).format(sql.Identifier(SCHEMA)),
         (import_id,),
@@ -1080,11 +1101,17 @@ def _session(cursor, import_id, lock=False):
         )
     if result[5] <= datetime.now(UTC):
         raise ImportValidationError("This import session has expired. Start a new import.")
+    if result[3] not in {"applied", "archived"} and (
+        result[0] not in VALID_GOALS
+        or result[2].get("_gc_id", "_id") != "_id"
+        or "_gc_id" in result[2].values()
+    ):
+        raise ImportValidationError("Warehouse identity rules changed. Stage the import again.")
     if result[3] == "invalidated":
         raise ImportValidationError(
             "This import session conflicts with another dataset. Start a new import."
         )
-    return (*result[:5], result[6])
+    return (*result[:5], result[6], result[7])
 
 
 def cleanup_expired_imports(db):
@@ -1173,7 +1200,7 @@ def preview_import(db, import_id, identity_fields=None, update_policy="imported"
     with connect(_conninfo(db)) as conn, conn.cursor() as cursor:
         cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         _ensure_schema(cursor)
-        goal, table_name, mapping, status, _, _ = _session(cursor, import_id)
+        goal, table_name, mapping, status, _, _, source_format = _session(cursor, import_id)
         if status in {"applied", "archived"}:
             raise ImportValidationError("This import has already been applied.")
         target_columns = fetch_table_columns(cursor, table_name, schema="public")
@@ -1186,7 +1213,7 @@ def preview_import(db, import_id, identity_fields=None, update_policy="imported"
                 raise ImportValidationError("The target dataset changed. Stage the import again.")
             if "g__type" in mapping:
                 _validate_export_geometry(
-                    cursor, table_name, import_id,
+                    cursor, table_name, import_id, source_format,
                     goal in {"merge", "sync"} and "_gc_id" in (identity_fields or []),
                 )
         geometry_counts = None
@@ -1346,7 +1373,7 @@ def apply_import(db, import_id, preview_id):
     try:
         with connect(_conninfo(db)) as conn, conn.cursor() as cursor:
             _ensure_schema(cursor)
-            goal, table_name, mapping, status, preview, stored_preview_id = _session(
+            goal, table_name, mapping, status, preview, stored_preview_id, _ = _session(
                 cursor, import_id, lock=True
             )
             if status == "archived":

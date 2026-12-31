@@ -68,6 +68,12 @@ def test_edit_existing_rows_without_schema_or_identity_drift(
             ).fetchall()
             return records, mapping
 
+        if not source_ids:
+            # Some warehouse writers store compact coordinates. Serializing the
+            # same GeoJSON arrays with spaces must not produce geometry edits.
+            conn.execute(
+                "UPDATE survey SET g__coordinates = replace(g__coordinates, ' ', '')"
+            )
         records, mapping = snapshot()
         if source_ids:
             assert ("_id", "source_id") in mapping
