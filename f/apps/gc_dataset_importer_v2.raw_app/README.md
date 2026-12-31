@@ -8,7 +8,6 @@ React 19 Windmill full-code app for Dataset Importer.
 - **Append** inserts every uploaded record without matching.
 - **Merge** adds unmatched records and retains existing unmatched records.
 - **Sync** adds unmatched records and deletes existing unmatched records.
-- **Reimport** updates existing records from an editable Guardian Connector CSV.
 
 Merge and Sync are possible because we enable the user to select up to three columns to use as "identity" as well as a conflict policy (imported wins, or existing wins).
 
@@ -39,30 +38,29 @@ Complete feature spec with acceptance criteria was written to [./SPEC.md](./SPEC
 Successful sources are stored under
 `/persistent-storage/datalake/<dataset>`.
 
-## Editing an exported dataset
+## Editing a Scripts Hub export
 
-1. In Scripts Hub, run **Export: Postgres to CSV** with **Editable** enabled.
-   Use the resulting `<dataset>.editable.csv`. Raw CSV exports and view downloads
-   use a different format.
-2. Keep the headers and `_gc_id` values unchanged. Preserve IDs as text in
-   spreadsheets. To avoid overwriting other edits, include only the rows and
-   columns you intend to update, plus `_gc_id`.
-3. Choose **Reimport** and select the original dataset. Upload the edited CSV,
-   preview the changes and confirm. An unchanged editable export should show
-   zero changes.
+1. Export the dataset using **Postgres to CSV**. Keep the stored column
+   names and preserve `_gc_id` values as text in your spreadsheet.
+2. Choose **Merge**, select the original dataset and upload the edited file.
+3. Select **`_gc_id → _id`** as your identity and choose imported values to
+   apply corrections. Check the preview before confirming. An unchanged
+   CSV from an unchanged dataset should show zero changes.
 
-Reimport matches `_gc_id` to the stored warehouse key `_id`. Every ID must be
-present, unique in the file and already in the target. All other headers must
-match existing stored column names exactly. Uploaded cells replace stored
-values, including blanks. An unquoted empty cell stores SQL NULL and a quoted
-empty string (`""`) stores empty text. Reimport preserves omitted records and
-columns, warehouse keys and source field mappings. It cannot add records or
-columns, delete records or accept a table that already stores a column named
-`_gc_id`.
+The reserved `_gc_id` field identifies an export. Other headers must match
+stored columns exactly on existing targets. For example, keep `Bird_Name`
+even if the original source header was `Bird Name`. In CSV, an unquoted
+blank represents SQL NULL and `""` represents empty text. A spreadsheet may
+rewrite these values when saving. Omit columns you want to leave unchanged.
 
-Only the Reimport goal gives `_gc_id` this meaning. Other goals treat uploaded
-`_gc_id` as a source field. For connector-managed data, edit upstream so the
-next scheduled pull keeps your corrections.
+When you select `_gc_id`, every selected identity must already exist in the
+target. To add rows, append just the new rows or merge by a source field.
+Create and Append always generate new warehouse keys. Merge and Sync ignore
+the uploaded key when matching by other fields. **Sync removes every
+unmatched target row**, so use Merge for partial exports.
+
+For scheduled datasets, edit source-managed fields upstream. A later pull
+can replace local edits to those fields.
 
 ## Editing app text
 

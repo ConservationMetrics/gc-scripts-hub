@@ -21,7 +21,6 @@ from f.common_logic.identifier_utils import (
 )
 
 SCHEMA = "dataset_importer_v2"
-V2_MAX_COLUMNS = 150
 MAX_ERROR_ORDINALS = 10
 # Include Unicode whitespace that PostgreSQL's locale-dependent space class omits.
 IDENTITY_BLANK_PATTERN = (
@@ -103,6 +102,8 @@ def _source_mapping(rows, existing_mapping=None, target_columns=None):
             claimed_columns.add(legacy_stored)
             mapping[source] = legacy_stored
     for source, stored in mapping.items():
+        if source == "_gc_id" or stored == "_gc_id":
+            raise ImportValidationError("'_gc_id' is reserved for Guardian Connector exports.")
         if stored == "_id":
             raise ImportValidationError("'_id' is reserved for internal row identity.")
         if stored in {"g__type", "g__coordinates"} and source != stored:
@@ -164,21 +165,6 @@ def _normalize_dataset_name(dataset_name, *, allow_auxiliary=False):
     if not allow_auxiliary and table_name.endswith(AUXILIARY_SUFFIXES):
         raise ImportValidationError("Dataset names cannot use a reserved suffix.")
     return table_name
-
-
-def _validate_editable_dataset(table_name, columns):
-    """Keep editable exports within the importer's supported target schema."""
-    if _normalize_dataset_name(table_name) != table_name:
-        raise ImportValidationError("Choose a dataset with a Dataset Importer table name.")
-    if "_gc_id" in columns:
-        raise ImportValidationError(
-            "This dataset already has a column named _gc_id. Editable CSV requires "
-            "that name for the Guardian Connector record ID."
-        )
-    if len(columns) > V2_MAX_COLUMNS:
-        raise ImportValidationError("Editable CSV supports up to 150 columns.")
-    if any(kind not in {"text", "character varying"} for kind in columns.values()):
-        raise ImportValidationError("Editable CSV requires a dataset with text columns.")
 
 
 def _mapping_name_is_available(cursor, table_name):
@@ -425,7 +411,7 @@ def _validate_identities(
             "Duplicate uploaded identity combinations were found. "
             "Uploaded identity combinations must be unique."
         )
-    if identity_columns == ["_id"]:
+    if "_id" in identity_columns:
         # The warehouse primary key already guarantees target uniqueness.
         cursor.execute(
             sql.SQL(
@@ -436,8 +422,8 @@ def _validate_identities(
         )
         if cursor.fetchone():
             raise ImportValidationError(
-                "An unknown _gc_id was found. Choose the dataset this CSV came from "
-                "and use only IDs from the editable export."
+                "An unknown _gc_id or mismatched identity was found. "
+                "Check the selected dataset and matching fields."
             )
         return identity_columns
     target_expr = sql.SQL(", ").join(
@@ -494,7 +480,7 @@ def _plan(
     target_columns,
 ):
     """Plan over a staged relation with import_id, row_ordinal and JSONB payload."""
-    stored_columns = list(mapping.values())
+    stored_columns = [column for column in mapping.values() if column != "_id"]
     cursor.execute(
         sql.SQL("SELECT count(*) FROM {} WHERE import_id = %s").format(relation),
         (import_id,),
@@ -511,7 +497,7 @@ def _plan(
             "Dataset Importer can only update existing text columns: "
             + ", ".join(incompatible)
         )
-    if goal in {"merge", "sync", "reimport"} and staged_count > 0:
+    if goal in {"merge", "sync"} and staged_count > 0:
         identity_columns = _validate_identities(
             cursor,
             relation,
@@ -534,7 +520,7 @@ def _plan(
     if identity_columns:
         changed = (
             _changes(stored_columns, target_columns)
-            if update_policy == "imported"
+            if update_policy == "imported" and stored_columns
             else sql.SQL("FALSE")
         )
         cursor.execute(
@@ -641,18 +627,8 @@ def _write_rows(cursor, relation, import_id, table_name, goal, mapping, plan):
     """Apply staged values under the caller's transaction and check planned counts."""
     if not plan["source_count"]:
         return
-    columns = list(mapping.values())
-    if goal == "reimport":
-        _update_matches(
-            cursor,
-            relation,
-            import_id,
-            table_name,
-            columns,
-            _identity_condition(["_id"]),
-            plan["updated"],
-        )
-        return
+    # Warehouse keys are only used in the join. Every insert generates its own.
+    columns = [column for column in mapping.values() if column != "_id"]
     insert_columns = ["_id", *columns]
     insert_values = sql.SQL(", ").join(
         [
@@ -675,22 +651,23 @@ def _write_rows(cursor, relation, import_id, table_name, goal, mapping, plan):
             _update_matches(
                 cursor, relation, import_id, table_name, columns, condition, plan["updated"]
             )
-    cursor.execute(
-        sql.SQL(
-            "INSERT INTO {} ({}) SELECT {} FROM {} s WHERE s.import_id = %s{} ORDER BY s.row_ordinal"
-        ).format(
-            _quoted_table(table_name),
-            sql.SQL(", ").join(map(sql.Identifier, insert_columns)),
-            insert_values,
-            relation,
-            unmatched,
-        ),
-        (import_id,),
-    )
-    if cursor.rowcount != plan["added"]:
-        raise ImportValidationError(
-            "The applied row count did not match the reviewed import. Review again."
+    if plan["added"]:
+        cursor.execute(
+            sql.SQL(
+                "INSERT INTO {} ({}) SELECT {} FROM {} s WHERE s.import_id = %s{} ORDER BY s.row_ordinal"
+            ).format(
+                _quoted_table(table_name),
+                sql.SQL(", ").join(map(sql.Identifier, insert_columns)),
+                insert_values,
+                relation,
+                unmatched,
+            ),
+            (import_id,),
         )
+        if cursor.rowcount != plan["added"]:
+            raise ImportValidationError(
+                "The applied row count did not match the reviewed import. Review again."
+            )
     if goal == "sync":
         cursor.execute(
             sql.SQL(

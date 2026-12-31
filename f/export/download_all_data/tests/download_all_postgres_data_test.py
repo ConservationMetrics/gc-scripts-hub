@@ -78,3 +78,18 @@ def test_download_all_data(pg_database):
             ["3", "orange", "blood", "0.30", "t", "2024-10-15 14:00:00"],
             ["4", "yellow", "cara cara", "0.32", "t", "2024-09-10 07:45:00"],
         ]
+
+
+def test_bulk_export_includes_warehouse_ids_and_unmodified_sidecars(pg_database, tmp_path):
+    with psycopg.connect(**pg_database) as conn:
+        conn.execute("CREATE TABLE birds (_id TEXT PRIMARY KEY, count INTEGER)")
+        conn.execute("INSERT INTO birds VALUES ('G', 3)")
+        conn.execute("CREATE TABLE birds__columns (original_column TEXT, sql_column TEXT)")
+        conn.execute("INSERT INTO birds__columns VALUES ('_id', 'source_id')")
+
+    main(db=postgresql(pg_database), storage_path=str(tmp_path))
+    with zipfile.ZipFile(tmp_path / "all_database_content.zip") as archive:
+        assert archive.read("birds.csv") == b"_gc_id,count\nG,3\n"
+        assert archive.read("birds__columns.csv") == (
+            b"original_column,sql_column\n_id,source_id\n"
+        )

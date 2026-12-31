@@ -12,7 +12,6 @@ from f.common_logic.db_operations import (
     resolve_db_table_name,
 )
 from f.common_logic.file_operations import get_safe_file_path
-from f.common_logic.ingest import _dataset_is_eligible, _validate_editable_dataset
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -23,12 +22,11 @@ def db_table_name(db: postgresql | None = None):
     return list_dataset_tables(db)
 
 
-def _editable_query(cursor, table_name):
+def _export_query(cursor, table_name):
     """Keep the stored names and expose the warehouse key only as _gc_id."""
-    if not _dataset_is_eligible(cursor, table_name):
-        raise ValueError("Choose a compatible Guardian Connector dataset for editing.")
     columns = fetch_table_columns(cursor, table_name, schema="public")
-    _validate_editable_dataset(table_name, columns)
+    if "_id" in columns and "_gc_id" in columns:
+        raise ValueError("Rename the stored _gc_id column before exporting this table.")
     fields = sql.SQL(", ").join(
         sql.SQL("_id AS _gc_id") if column == "_id" else sql.Identifier(column)
         for column in columns
@@ -42,7 +40,6 @@ def main(
     db: postgresql,
     db_table_name: DynSelect_db_table_name,
     storage_path: str = "/persistent-storage/datalake/export",
-    editable: bool = False,
 ):
     """
     Export a PostgreSQL table to a CSV file using the COPY command.
@@ -60,26 +57,18 @@ def main(
     storage_path : str, optional
         The directory path where the CSV file will be saved. Defaults to
         "/persistent-storage/datalake/export".
-    editable : bool, optional
-        Write a separate .editable.csv file for Dataset Importer V2 updates.
     """
     db_table_name = resolve_db_table_name(
         db, USE_EXISTING_DATASET, selected_table=db_table_name
     )
-    out_path = get_safe_file_path(
-        storage_path, db_table_name, "editable.csv" if editable else "csv"
-    )
+    out_path = get_safe_file_path(storage_path, db_table_name, "csv")
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     conn_str = conninfo(db)
 
     try:
         with connect(conn_str, autocommit=True) as conn, conn.cursor() as cur:
-            source = (
-                _editable_query(cur, db_table_name)
-                if editable
-                else sql.Identifier(db_table_name)
-            )
+            source = _export_query(cur, db_table_name)
             copy_sql = sql.SQL(
                 "COPY {} TO STDOUT WITH (FORMAT CSV, HEADER, ENCODING 'UTF8')"
             ).format(source)

@@ -25,13 +25,9 @@ including any suffix needed because a different field already owns that name.
 A legacy `_id → _id` entry describes the old writer's convention. Ordinary
 uploads never use that entry to assign or match a warehouse key.
 
-- **Source Merge** resolves one to three original field names through that
-  mapping. An external `_gc_id` is ordinary source data.
-- **Editable CSV reimport** uses the export's `_gc_id` to match the existing
-  warehouse key. Other headers name existing stored columns directly.
-  Reimport changes supplied cells only. It cannot insert or delete records,
-  change warehouse keys, create columns or modify source mappings.
-
-Use the editable CSV from `f/export/postgres_to_file/postgres_to_csv` for this
-workflow. Keep IDs unchanged and select the dataset the file came from.
-A later connector run can replace edits to fields managed by that source.
+Scripts Hub exports expose the primary key as `_gc_id`. This field is reserved.
+On existing datasets, V2 interprets other exported fields as stored names.
+Merge and Sync can match by `_gc_id` through the existing identity selector.
+Every selected combination containing it must already exist. When matching
+by other fields, the exported key is ignored. Inserted rows always receive
+new keys, including on Create and Append.
