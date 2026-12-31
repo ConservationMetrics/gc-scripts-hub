@@ -1,5 +1,8 @@
 import textwrap
 
+import psycopg
+import pytest
+
 from f.export.postgres_to_file.postgres_to_csv import main
 
 
@@ -21,3 +24,41 @@ def test_script_e2e(pg_database, database_mock_data, tmp_path):
             doc_id_3,35.6895,False,2024-10-16T22:20:16.208Z,2024-10-16T22:20:16.208Z,Historical Site,location,Point,"[139.6917, 35.6895]",,Former village site,historical,,139.6917
         """)
         assert data == expected_data
+
+
+def test_editable_export_keeps_stored_names_and_preserves_csv_values(pg_database, tmp_path):
+    with psycopg.connect(**pg_database) as conn:
+        conn.execute(
+            'CREATE TABLE birds (_id TEXT PRIMARY KEY, "Bird_Name" TEXT, '
+            'source_id TEXT, "select" TEXT, note TEXT)'
+        )
+        conn.execute(
+            "INSERT INTO birds VALUES (%s, %s, %s, %s, %s)",
+            ("G", 'Ibis, "rouge"\nBrésil', "0123", None, ""),
+        )
+
+    main(pg_database, "birds", tmp_path)
+    main(pg_database, "birds", tmp_path, editable=True)
+
+    raw = (tmp_path / "birds.csv").read_bytes()
+    editable = (tmp_path / "birds.editable.csv").read_bytes()
+    assert editable == (
+        '_gc_id,Bird_Name,source_id,select,note\n'
+        'G,"Ibis, ""rouge""\nBrésil",0123,,""\n'
+    ).encode()
+    assert raw == editable.replace(b"_gc_id,", b"_id,", 1)
+
+
+@pytest.mark.parametrize(
+    "columns",
+    ["_id TEXT", "_id TEXT PRIMARY KEY, _gc_id TEXT", "_id TEXT PRIMARY KEY, n INT"],
+)
+def test_editable_export_rejects_incompatible_table(pg_database, tmp_path, columns):
+    with psycopg.connect(**pg_database) as conn:
+        conn.execute(f"CREATE TABLE birds ({columns})")
+
+    with pytest.raises(ValueError):
+        main(pg_database, "birds", tmp_path, editable=True)
+    assert not (tmp_path / "birds.editable.csv").exists()
+    main(pg_database, "birds", tmp_path)
+    assert (tmp_path / "birds.csv").exists()

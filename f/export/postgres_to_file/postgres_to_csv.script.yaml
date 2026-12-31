@@ -12,6 +12,7 @@ schema:
     - db
     - db_table_name
     - storage_path
+    - editable
   properties:
     db:
       type: object
@@ -34,6 +35,13 @@ schema:
         will be named after the database table name.
       default: /persistent-storage/datalake/exports
       originalType: string
+    editable:
+      type: boolean
+      title: Editable
+      description: >-
+        Export a separate .editable.csv for updating the same dataset in Dataset
+        Importer V2. Keep the _gc_id column unchanged when editing.
+      default: false
   required:
     - db
     - db_table_name
