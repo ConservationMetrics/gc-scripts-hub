@@ -6,12 +6,10 @@
 # xlrd
 # pandas
 
-import csv
 import json
 import logging
 import re
 import xml.etree.ElementTree as ET
-from io import StringIO
 from numbers import Integral, Real
 from pathlib import Path
 
@@ -24,6 +22,8 @@ import fiona
 # "Missing optional dependency 'openpyxl'"
 import openpyxl  # noqa: F401
 import pandas as pd
+
+from f.common_logic.file_operations import parse_csv_rows
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -473,36 +473,6 @@ def to_geojson(
         raise ValueError("No features could be created from tabular data")
 
     return {"type": "FeatureCollection", "features": features}
-
-
-def parse_csv_rows(text: str) -> list[list[str]]:
-    """Parse CSV text using comma, semicolon (KoboToolbox), or tab delimiters.
-
-    Parameters
-    ----------
-    text : str
-        Decoded CSV contents.
-
-    Returns
-    -------
-    list[list[str]]
-        Rows including the header, without column or row-width validation.
-        Empty input returns an empty list.
-    """
-    delimiters = ",;\t"
-    try:
-        dialect = csv.Sniffer().sniff(text[:65536], delimiters=delimiters)
-    except csv.Error:
-        # Sniffing can fail on inconsistent row widths. Parse the header with
-        # each candidate so quoted delimiters do not influence the fallback.
-        delimiter = max(
-            delimiters,
-            key=lambda candidate: len(
-                next(csv.reader(StringIO(text, newline=""), delimiter=candidate), [])
-            ),
-        )
-        return list(csv.reader(StringIO(text, newline=""), delimiter=delimiter))
-    return list(csv.reader(StringIO(text, newline=""), dialect=dialect))
 
 
 @handle_file_errors
