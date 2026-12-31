@@ -160,7 +160,7 @@ def test_insert_goals_discard_warehouse_ids(db, goal):
     table = "duplicate" if goal == "create" else "records"
     staged = stage(db, "_gc_id,note\nA,one\nA,two\n,three", goal, table)
     job = staged["import_id"]
-    plan = preview_import(db, job)
+    plan = preview_import(db, job, ["_gc_id"])
     assert plan["added"] == 3
     apply_import(db, job, plan["preview_id"])
     with psycopg.connect(db) as conn:
@@ -222,3 +222,15 @@ def test_all_parts_of_selected_identity_must_match(db, rows, error):
     job = stage(db, "_gc_id,source_id\n" + rows, "sync")["import_id"]
     with pytest.raises(ImportValidationError, match=error):
         preview_import(db, job, ["_gc_id", "source_id"])
+
+
+def test_sync_with_only_warehouse_ids_keeps_matched_values(db):
+    job = stage(db, "_gc_id\nA\n", "sync")["import_id"]
+    plan = preview_import(db, job, ["_gc_id"])
+    assert plan["updated"] == plan["added"] == 0
+    assert plan["deleted"] == plan["unchanged"] == 1
+    apply_import(db, job, plan["preview_id"])
+    with psycopg.connect(db) as conn:
+        assert conn.execute("SELECT _id, note FROM records").fetchall() == [
+            ("A", "old")
+        ]
