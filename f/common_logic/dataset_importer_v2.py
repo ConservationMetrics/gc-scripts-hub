@@ -18,15 +18,16 @@ import uuid
 import zipfile
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from psycopg import connect, sql
+from psycopg import DataError, connect, sql
 
 from f.common_logic.db_operations import fetch_table_columns
 from f.common_logic.ingest import (
     SCHEMA,
+    V2_MAX_COLUMNS as MAX_COLUMNS,
     ImportValidationError,
     _claim_dataset_mapping,
     _conninfo,
@@ -44,6 +45,7 @@ from f.common_logic.ingest import (
     _serialize_float_values,
     _source_fields,
     _source_mapping,
+    _validate_editable_dataset,
     _validate_identities,
     _write_rows,
 )
@@ -51,11 +53,10 @@ from f.common_logic.ingest import (
 STAGED_ROWS = sql.Identifier(SCHEMA, "import_rows")
 MAX_SOURCE_BYTES = 25 * 1024 * 1024
 MAX_EXPANDED_BYTES = 100 * 1024 * 1024
-MAX_COLUMNS = 150
 MAX_ARCHIVE_MEMBERS = 1000
 SESSION_TTL = timedelta(hours=24)
 IDENTITY_RULES_VERSION = 2
-VALID_GOALS = {"create", "append", "merge", "sync"}
+VALID_GOALS = {"create", "append", "merge", "sync", "reimport"}
 VALID_POLICIES = {"imported", "existing"}
 COORDINATE_PAIRS = (
     ("decimallongitude", "decimallatitude"),
@@ -838,22 +839,113 @@ def check_dataset_name(db, dataset_name):
     }
 
 
+def _editable_mapping(contents, target_columns):
+    """An editable CSV carries stored names. Never sanitize or remap them."""
+    old_limit = csv.field_size_limit(MAX_SOURCE_BYTES)
+    try:
+        reader = csv.reader(
+            StringIO(contents.decode("utf-8-sig"), newline=""), strict=True
+        )
+        headers = next(reader, [])
+        # COPY treats a bare backslash-dot line as end of input on some
+        # PostgreSQL versions. Never accept a silently truncated edit.
+        expected = sum(1 for _ in reader)
+    except (UnicodeDecodeError, csv.Error):
+        raise ImportValidationError(
+            "Invalid editable CSV. Use UTF-8 and check quoting."
+        ) from None
+    finally:
+        csv.field_size_limit(old_limit)
+    if "_gc_id" not in headers:
+        raise ImportValidationError("An editable CSV must include _gc_id.")
+    if len(headers) != len(set(headers)):
+        raise ImportValidationError("CSV files cannot contain duplicate column names.")
+    if "_id" in headers or set(headers) - {"_gc_id"} - target_columns.keys():
+        raise ImportValidationError(
+            "Use only existing columns from the editable export and _gc_id. "
+            "Do not rename columns or upload the internal _id."
+        )
+    if ("g__type" in headers) != ("g__coordinates" in headers):
+        raise ImportValidationError("Include both geometry columns or omit both.")
+    mapping = {field: "_id" if field == "_gc_id" else field for field in headers}
+    return mapping, expected
+
+
+def _stage_edits(cursor, import_id, mapping, contents, expected):
+    # Use the exporter's CSV dialect so unquoted blank (NULL) and quoted
+    # empty text stay distinct. The exported key maps to _id, freeing the
+    # reserved _gc_id name for a temporary ordinal, removed before staging.
+    definitions = sql.SQL(", ").join(
+        sql.SQL("{} TEXT").format(sql.Identifier(field)) for field in mapping.values()
+    )
+    cursor.execute(
+        sql.SQL(
+            "CREATE TEMP TABLE gc_edits (_gc_id bigint GENERATED ALWAYS AS IDENTITY, {}) "
+            "ON COMMIT DROP"
+        ).format(definitions)
+    )
+    fields = sql.SQL(", ").join(map(sql.Identifier, mapping.values()))
+    try:
+        with cursor.copy(
+            sql.SQL("COPY pg_temp.gc_edits ({}) FROM STDIN WITH CSV HEADER").format(fields)
+        ) as copy:
+            copy.write(contents)
+    except DataError:
+        raise ImportValidationError(
+            "Invalid editable CSV. Check the number of columns and CSV quoting."
+        ) from None
+    cursor.execute(
+        sql.SQL(
+            "INSERT INTO {} (import_id, row_ordinal, payload) "
+            "SELECT %s, e._gc_id, to_jsonb(e.*) - '_gc_id' FROM pg_temp.gc_edits e"
+        ).format(STAGED_ROWS),
+        (import_id,),
+    )
+    if cursor.rowcount != expected:
+        raise ImportValidationError("Invalid editable CSV. Check all rows before retrying.")
+
+
+def _validate_geometry_edits(cursor, table_name, import_id):
+    # Existing geometry can come from GeoJSON with more supported types
+    # than the CSV parser. Validate only edits, preserving the stored text.
+    cursor.execute(
+        sql.SQL(
+            "SELECT s.payload ->> 'g__type', s.payload ->> 'g__coordinates' "
+            "FROM {} s JOIN {} t ON (s.payload ->> '_id') = t._id "
+            "WHERE s.import_id = %s AND ((s.payload ->> 'g__type') IS DISTINCT FROM t.g__type "
+            "OR (s.payload ->> 'g__coordinates') IS DISTINCT FROM t.g__coordinates)"
+        ).format(STAGED_ROWS, _quoted_table(table_name)),
+        (import_id,),
+    )
+    _validate_explicit_tabular_geometry(
+        {"g__type": kind, "g__coordinates": coords} for kind, coords in cursor
+    )
+
+
 def stage_import(db, uploaded_file, goal, target_table, replace_import_id=None):
     """Parse and persist one source file for review without touching its target table."""
     if goal not in VALID_GOALS:
-        raise ImportValidationError("Choose Create, Append, Merge, or Sync.")
+        raise ImportValidationError("Choose Create, Append, Merge, Sync, or Reimport.")
     if not target_table:
         raise ImportValidationError("Choose or name a target dataset.")
     name, contents = _payload(uploaded_file)
-    source_format, rows = _parse_source(name, contents)
-    geometry_warning = (
-        _tabular_geometry_warning(rows)
-        if source_format in {"csv", "xls", "xlsx", "zip"}
-        else None
-    )
+    if goal == "reimport":
+        if Path(name).suffix.lower() != ".csv":
+            raise ImportValidationError("Reimport requires an editable CSV export.")
+        source_format, rows = "csv", []
+        geometry_warning = None
+    else:
+        source_format, rows = _parse_source(name, contents)
+        geometry_warning = (
+            _tabular_geometry_warning(rows)
+            if source_format in {"csv", "xls", "xlsx", "zip"}
+            else None
+        )
     table_name = _normalize_dataset_name(
         target_table, allow_auxiliary=goal != "create"
     )
+    if goal == "reimport" and table_name != target_table:
+        raise ImportValidationError("Select the exact dataset used for the editable export.")
     import_id = uuid.uuid4()
     now = datetime.now(UTC)
     with connect(_conninfo(db)) as conn, conn.cursor() as cursor:
@@ -895,13 +987,17 @@ def stage_import(db, uploaded_file, goal, target_table, replace_import_id=None):
                 "The selected table is not a compatible Guardian Connector dataset."
             )
         _claim_dataset_mapping(cursor, table_name, import_id, goal == "create")
-        existing_mapping = _dataset_mapping(cursor, table_name) if exists else {}
         target_columns = fetch_table_columns(cursor, table_name, schema="public") if exists else {}
-        mapping = _source_mapping(rows, existing_mapping, target_columns)
-        if len(mapping) + 1 > MAX_COLUMNS:
-            raise ImportValidationError(
-                "An imported dataset may contain at most 150 columns."
-            )
+        if goal == "reimport":
+            _validate_editable_dataset(table_name, target_columns)
+            mapping, record_count = _editable_mapping(contents, target_columns)
+        else:
+            existing_mapping = _dataset_mapping(cursor, table_name) if exists else {}
+            mapping = _source_mapping(rows, existing_mapping, target_columns)
+            if len(mapping) + 1 > MAX_COLUMNS:
+                raise ImportValidationError(
+                    "An imported dataset may contain at most 150 columns."
+                )
         cursor.execute(
             sql.SQL("""INSERT INTO {}.import_sessions
                 (import_id, goal, target_table, source_name, source_sha256, source_data, source_format, source_mapping, status, created_at, expires_at)
@@ -921,19 +1017,23 @@ def stage_import(db, uploaded_file, goal, target_table, replace_import_id=None):
                 now + SESSION_TTL,
             ),
         )
-        cursor.executemany(
-            sql.SQL(
-                "INSERT INTO {}.import_rows (import_id, row_ordinal, payload) VALUES (%s, %s, %s)"
-            ).format(sql.Identifier(SCHEMA)),
-            _payloads(import_id, rows, mapping),
-        )
+        if goal == "reimport":
+            _stage_edits(cursor, import_id, mapping, contents, record_count)
+        else:
+            record_count = len(rows)
+            cursor.executemany(
+                sql.SQL(
+                    "INSERT INTO {}.import_rows (import_id, row_ordinal, payload) VALUES (%s, %s, %s)"
+                ).format(sql.Identifier(SCHEMA)),
+                _payloads(import_id, rows, mapping),
+            )
     result = {
         "import_id": str(import_id),
         "source_format": source_format,
-        "record_count": len(rows),
+        "record_count": record_count,
         "fields": list(mapping),
         "source_mapping": mapping,
-        "eligible_identity_fields": [
+        "eligible_identity_fields": ["_gc_id"] if goal == "reimport" else [
             source for source, stored in mapping.items() if stored in target_columns
         ],
     }
@@ -975,7 +1075,7 @@ def _target_fingerprint(cursor, table_name):
     """Return a database-side baseline used to reject a stale confirmation."""
     cursor.execute(
         sql.SQL(
-            "SELECT count(*), coalesce(sum(hashtextextended(row_to_json(t)::text, 0)::numeric), 0) FROM {} t"
+            "SELECT count(*), coalesce(sum(hashtextextended(row_to_json(t.*)::text, 0)::numeric), 0) FROM {} t"
         ).format(_quoted_table(table_name))
     )
     row_count, row_hash = cursor.fetchone()
@@ -1055,6 +1155,23 @@ def preview_import(db, import_id, identity_fields=None, update_policy="imported"
         if status in {"applied", "archived"}:
             raise ImportValidationError("This import has already been applied.")
         target_columns = fetch_table_columns(cursor, table_name, schema="public")
+        if goal == "reimport":
+            if (
+                identity_fields and identity_fields != ["_gc_id"]
+            ) or update_policy != "imported":
+                raise ImportValidationError(
+                    "Reimport matches only _gc_id and uses the imported values."
+                )
+            identity_fields = ["_gc_id"]
+            _validate_editable_dataset(table_name, target_columns)
+            if not _dataset_is_eligible(cursor, table_name) or not set(
+                mapping.values()
+            ).issubset(target_columns):
+                raise ImportValidationError(
+                    "The target dataset changed. Stage the import again."
+                )
+            if "g__type" in mapping:
+                _validate_geometry_edits(cursor, table_name, import_id)
         geometry_counts = None
         geometry_type_column = mapping.get("g__type")
         geometry_coordinates_column = mapping.get("g__coordinates")
@@ -1238,7 +1355,7 @@ def apply_import(db, import_id, preview_id):
                     "This preview is no longer current. Review again."
                 )
             if (
-                goal in {"merge", "sync"}
+                goal in {"merge", "sync", "reimport"}
                 and preview.get("identity_rules_version") != IDENTITY_RULES_VERSION
             ):
                 raise ImportValidationError(
@@ -1264,7 +1381,7 @@ def apply_import(db, import_id, preview_id):
                     raise ImportValidationError(
                         "The target dataset changed after review. Review the import again."
                     )
-                if goal in {"merge", "sync"} and preview["source_count"]:
+                if goal in {"merge", "sync", "reimport"} and preview["source_count"]:
                     _validate_identities(
                         cursor,
                         STAGED_ROWS,
@@ -1274,7 +1391,7 @@ def apply_import(db, import_id, preview_id):
                         preview["identity_fields"],
                         locked_columns,
                     )
-            if preview["source_count"]:
+            if goal != "reimport" and preview["source_count"]:
                 _prepare_target(
                     cursor, table_name, goal, mapping, locked_columns=locked_columns
                 )
