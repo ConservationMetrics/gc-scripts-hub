@@ -3,8 +3,9 @@
 """Shared warehouse ingestion for rows keyed by original source names."""
 
 import json
+import uuid
 
-from psycopg import errors, sql
+from psycopg import connect, errors, sql
 
 from f.common_logic.db_operations import (
     column_mapping_table_name,
@@ -68,7 +69,9 @@ def _source_fields(rows):
     return source_fields
 
 
-def _source_mapping(rows, existing_mapping=None, target_columns=None):
+def _source_mapping(
+    rows, existing_mapping=None, target_columns=None, *, protect_unmapped=False
+):
     existing_mapping = existing_mapping or {}
     target_columns = set(target_columns or [])
     reverse = {}
@@ -78,6 +81,11 @@ def _source_mapping(rows, existing_mapping=None, target_columns=None):
                 f"The target dataset maps both '{reverse[stored]}' and '{source}' to '{stored}'."
             )
         reverse[stored] = source
+    if protect_unmapped:
+        # Reserve unmapped destinations without claiming a source spelling.
+        # The sanitizer only sees string field names from the actual input.
+        reserved = {object(): column for column in target_columns - reverse.keys()}
+        existing_mapping = {**existing_mapping, **reserved}
     # _id is owned by the importer. Preserve an uploaded _id as ordinary data,
     # and let the shared resolver disambiguate a real source_id field if needed.
     uploaded_id_column = existing_mapping.get("_id") or uniquify_sql_identifier(
@@ -147,7 +155,10 @@ def _relation_exists(cursor, table_name):
 
 
 def _public_relation_exists(cursor, table_name):
-    cursor.execute("SELECT to_regclass(%s) IS NOT NULL", (f"public.{table_name}",))
+    cursor.execute(
+        "SELECT to_regclass(%s) IS NOT NULL",
+        (_quoted_table(table_name).as_string(cursor),),
+    )
     return cursor.fetchone()[0]
 
 
@@ -164,25 +175,26 @@ def _normalize_dataset_name(dataset_name, *, allow_auxiliary=False):
     return table_name
 
 
-def _mapping_name_is_available(cursor, table_name):
+def _mapping_name_is_available(cursor, table_name, *, existing=False):
     cursor.execute(
         """SELECT table_name FROM information_schema.tables
            WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"""
     )
     public_tables = [row[0] for row in cursor.fetchall()]
     mapping_name = _columns_table_name(table_name)
-    if _public_relation_exists(cursor, mapping_name):
+    if not existing and _public_relation_exists(cursor, mapping_name):
         return False
     cursor.execute("SELECT to_regclass(%s)", (f"{SCHEMA}.dataset_registry",))
     if cursor.fetchone()[0] is not None:
         cursor.execute(
             sql.SQL(
-                "SELECT 1 FROM {}.dataset_registry WHERE target_table = %s OR columns_table = %s"
+                "SELECT target_table, columns_table, status FROM {}.dataset_registry WHERE target_table = %s OR columns_table = %s"
             ).format(sql.Identifier(SCHEMA)),
             (table_name, mapping_name),
         )
-        if cursor.fetchone():
-            return False
+        for claim in cursor.fetchall():
+            if not existing or claim != (table_name, mapping_name, "active"):
+                return False
     return not any(
         existing != table_name and _columns_table_name(existing) == mapping_name
         for existing in public_tables
@@ -254,20 +266,33 @@ def _dataset_is_eligible(cursor, table_name):
 
 
 def _dataset_mapping(cursor, table_name):
+    return _read_mappings(cursor, table_name)[0]
+
+
+def _read_mappings(cursor, table_name):
     mapping = {}
+    legacy = None
     columns_table = _columns_table_name(table_name)
     if _relation_exists(cursor, columns_table):
         for original, stored in fetch_column_mappings(
             cursor, columns_table, schema="public"
         ):
-            if original is None or original == "_id":
+            if original is None:
+                continue
+            if stored == "_id":
+                # Retain the old convention independently of the source mapping.
+                if legacy is not None and legacy != original:
+                    raise ImportValidationError(
+                        "Conflicting legacy mappings. Repair the warehouse key mapping."
+                    )
+                legacy = original
                 continue
             if original in mapping and mapping[original] != stored:
                 raise ImportValidationError(
                     f"The target dataset has conflicting mappings for '{original}'."
                 )
             mapping[original] = stored
-    return mapping
+    return mapping, legacy
 
 
 def _ensure_dataset_mapping(cursor, table_name, mapping):
@@ -280,24 +305,26 @@ def _ensure_dataset_mapping(cursor, table_name, mapping):
             _quoted_table(columns_table)
         )
     )
+    existing, _ = _read_mappings(cursor, table_name)
+    owners = {stored: original for original, stored in existing.items()}
     for original, stored in mapping.items():
-        if original == "_id":
-            continue
-        cursor.execute(
-            sql.SQL(
-                "SELECT original_column, sql_column FROM {} WHERE original_column = %s OR sql_column = %s"
-            ).format(_quoted_table(columns_table)),
-            (original, stored),
-        )
-        matches = cursor.fetchall()
-        if any(row != (original, stored) for row in matches):
+        if (
+            existing.get(original, stored) != stored
+            or owners.get(stored, original) != original
+        ):
             raise ImportValidationError(
                 "The dataset column mapping changed after this import was staged. Stage the import again."
             )
-        if not matches:
-            insert_column_mapping(
-                cursor, columns_table, original, stored, schema="public"
-            )
+        if original not in existing:
+            try:
+                insert_column_mapping(
+                    cursor, columns_table, original, stored, schema="public"
+                )
+            except errors.UniqueViolation as exc:
+                raise ImportValidationError(
+                    f"Cannot store the source mapping for '{original}'. "
+                    "Check unique constraints on the column mapping table."
+                ) from exc
 
 
 def _identity_stored(source_mapping, selected):
@@ -640,3 +667,189 @@ def _write_rows(cursor, relation, import_id, table_name, goal, mapping, plan):
             raise ImportValidationError(
                 "The applied deletion count did not match the reviewed import. Review again."
             )
+
+
+def _lock_dataset_name(cursor, table_name):
+    # Also covers two different names whose truncated sidecar names coincide.
+    cursor.execute(
+        "SELECT pg_advisory_xact_lock(hashtext(%s))", (_columns_table_name(table_name),)
+    )
+
+
+def _scheduled_target(cursor, table_name):
+    if (
+        not table_name.strip()
+        or table_name.endswith(AUXILIARY_SUFFIXES)
+        or len(table_name.encode()) > 63
+        or len(_columns_table_name(table_name).encode()) > 63
+    ):
+        raise ImportValidationError(
+            "Choose a valid dataset name without a reserved suffix."
+        )
+    _lock_dataset_name(cursor, table_name)
+    exists = _public_relation_exists(cursor, table_name)
+    if not _mapping_name_is_available(cursor, table_name, existing=exists):
+        raise ImportValidationError("The dataset or its column mapping is reserved.")
+    if not exists:
+        return {}
+    if not _dataset_is_eligible(cursor, table_name):
+        raise ImportValidationError("Choose a compatible Guardian Connector dataset.")
+    return _lock_target(cursor, table_name)
+
+
+def _recover_legacy_keys(cursor, relation, table_name, column, field, verified):
+    """Only an incoming match under a documented legacy convention permits backfill."""
+    target = _quoted_table(table_name)
+    key = sql.Identifier(column)
+    incoming = _identity_value(column, "s", staged=True)
+    if verified:
+        cursor.execute(
+            sql.SQL(
+                "UPDATE {} t SET {} = t._id FROM {} s "
+                "WHERE t._id = ({}) AND t.{} IS NULL"
+            ).format(target, key, relation, incoming, key)
+        )
+    cursor.execute(
+        sql.SQL(
+            "SELECT 1 FROM {} t JOIN {} s ON t._id = ({}) "
+            "WHERE t.{} IS DISTINCT FROM t._id LIMIT 1"
+        ).format(target, relation, incoming, key)
+    )
+    if cursor.fetchone():
+        raise ImportValidationError(
+            f"Conflicting legacy key for '{field}'. Verify the source mapping and "
+            "repair missing or inconsistent identifiers before retrying."
+        )
+
+
+def _check_corroboration(cursor, relation, table_name, column, field, identity):
+    # This field can veto a duplicate, never select a row for update.
+    cursor.execute(
+        sql.SQL(
+            "SELECT 1 FROM {} s JOIN {} t ON {} WHERE NOT ({}) "
+            "UNION ALL SELECT 1 FROM {} s JOIN {} t ON {} "
+            "WHERE {} AND {} AND NOT ({}) "
+            "UNION ALL SELECT 1 FROM {} s WHERE {} "
+            "GROUP BY {} HAVING count(*) > 1 LIMIT 1"
+        ).format(
+            relation,
+            _quoted_table(table_name),
+            _identity_condition([column]),
+            _identity_condition(identity),
+            relation,
+            _quoted_table(table_name),
+            _identity_condition(identity),
+            _identity_complete([column], "s", staged=True),
+            _identity_complete([column], "t"),
+            _identity_condition([column]),
+            relation,
+            _identity_complete([column], "s", staged=True),
+            _identity_value(column, "s", staged=True),
+        )
+    )
+    if cursor.fetchone():
+        raise ImportValidationError(
+            f"Conflicting '{field}' matches. Correct missing or inconsistent "
+            "identifiers before retrying."
+        )
+
+
+def ingest(
+    *,
+    db,
+    table_name,
+    rows,
+    identity_fields,
+    strategy="merge",
+    update_policy="imported",
+    legacy_key_field=None,
+    corroborating_field=None,
+):
+    """Merge prepared source dictionaries atomically, creating the dataset if needed.
+
+    A legacy key may only be recovered for a single declared matching field.
+    An optional unique corroborating field can detect conflicts but never match.
+    """
+    if strategy != "merge" or update_policy not in {"imported", "existing"}:
+        raise ImportValidationError(
+            "Choose Merge and an imported or existing update policy."
+        )
+    if not rows:
+        raise ImportValidationError("Supply a non-empty batch.")
+    if legacy_key_field is not None and identity_fields != [legacy_key_field]:
+        raise ImportValidationError("Select just the legacy key field as the identity.")
+
+    import_id = uuid.uuid4()
+    relation = sql.Identifier("pg_temp", "ingest_rows")
+    with connect(_conninfo(db)) as conn, conn.cursor() as cursor:
+        columns = _scheduled_target(cursor, table_name)
+        goal = "merge" if columns else "create"
+        existing, legacy = _read_mappings(cursor, table_name)
+        mapping = _source_mapping(rows, existing, columns, protect_unmapped=True)
+        identity = _identity_stored(mapping, identity_fields)
+        _serialize_float_values(cursor, rows)
+        cursor.execute(
+            "CREATE TEMP TABLE ingest_rows (import_id uuid, row_ordinal integer, "
+            "payload jsonb) ON COMMIT DROP"
+        )
+        with cursor.copy("COPY pg_temp.ingest_rows FROM STDIN") as copy:
+            for record in _payloads(import_id, rows, mapping):
+                copy.write_row(record)
+
+        cursor.execute("ANALYZE pg_temp.ingest_rows")
+        if (
+            "_id" in identity_fields
+            and "source_id" in columns
+            and "source_id" not in existing.values()
+        ):
+            # Older interactive imports did not persist the uploaded _id mapping.
+            # A matching value in an unowned column needs human confirmation.
+            cursor.execute(
+                sql.SQL(
+                    "SELECT 1 FROM {} t JOIN {} s ON t.source_id::text = ({}) LIMIT 1"
+                ).format(
+                    _quoted_table(table_name),
+                    relation,
+                    _identity_value(mapping["_id"], "s", staged=True),
+                )
+            )
+            if cursor.fetchone():
+                raise ImportValidationError(
+                    "Ambiguous source_id. Verify the mapping for '_id' before retrying."
+                )
+
+        columns_added = len(set(mapping.values()) - columns.keys())
+        target = _prepare_target(
+            cursor, table_name, goal, mapping, locked_columns=columns
+        )
+        if legacy_key_field is not None and columns:
+            _recover_legacy_keys(
+                cursor,
+                relation,
+                table_name,
+                identity[0],
+                legacy_key_field,
+                legacy == legacy_key_field,
+            )
+        if corroborating_field in mapping:
+            _check_corroboration(
+                cursor,
+                relation,
+                table_name,
+                mapping[corroborating_field],
+                corroborating_field,
+                identity,
+            )
+        plan = _plan(
+            cursor,
+            relation,
+            import_id,
+            table_name,
+            strategy,
+            mapping,
+            identity_fields,
+            update_policy,
+            target,
+        )
+        _write_rows(cursor, relation, import_id, table_name, strategy, mapping, plan)
+        return {**plan, "columns_added": columns_added, "source_mapping": mapping}
