@@ -10,12 +10,13 @@ import {
   appendIcon,
   createIcon,
   mergeIcon,
+  reimportIcon,
   syncIcon,
 } from "./assets/goal-icons";
 import strings from "./strings.json";
 import { backend } from "./wmill";
 
-type Goal = "create" | "append" | "merge" | "sync";
+type Goal = "create" | "append" | "merge" | "sync" | "reimport";
 type Policy = "imported" | "existing";
 type Step = "dataset" | "goal" | "identity" | "review" | "upload";
 type MetricKind =
@@ -44,7 +45,7 @@ type Preview = {
 };
 
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
-const acceptedExtensions = [
+const sourceExtensions = [
   "csv",
   "geojson",
   "gpx",
@@ -102,6 +103,12 @@ const goals: Array<{
         <strong>{strings.syncDelete}</strong> {strings.syncUnmatched}
       </span>,
     ],
+  },
+  {
+    id: "reimport",
+    icon: reimportIcon,
+    label: strings.reimportLabel,
+    description: [strings.reimportDescription, strings.reimportScope],
   },
 ];
 
@@ -264,6 +271,8 @@ export default function App() {
   }, [datasetName, goal]);
 
   const target = targetTable;
+  const reimport = goal === "reimport";
+  const acceptedExtensions = reimport ? ["csv"] : sourceExtensions;
   const needsIdentity = goal === "merge" || goal === "sync";
   const steps: Array<{ id: Step; label: string }> = [
     { id: "goal", label: strings.stepGoal },
@@ -377,7 +386,7 @@ export default function App() {
           target_table: target,
         };
       setPreview(undefined);
-      setIdentity([]);
+      setIdentity(reimport ? ["_gc_id"] : []);
       setStep(needsIdentity ? "identity" : "review");
     } catch (reason) {
       console.error("Failed to stage import", reason);
@@ -644,7 +653,9 @@ export default function App() {
           <h2 id="step-heading" ref={headingRef} tabIndex={-1}>
             {strings.uploadHeading}
           </h2>
-          <p className="lede">{strings.uploadDescription}</p>
+          <p className="lede">
+            {reimport ? strings.reimportUpload : strings.uploadDescription}
+          </p>
           <label
             className={`dropzone ${dragging ? "dragging" : ""}`}
             onDragEnter={(event) => {
@@ -679,18 +690,22 @@ export default function App() {
                     formats: acceptedExtensions.join(", "),
                   })}{" "}
                   <br />
-                  {strings.uploadLimits}
+                  {reimport ? strings.reimportLimits : strings.uploadLimits}
                 </>
               )}
             </span>
           </label>
-          <p>
-            {strings.uploadMedia}{" "}
-            <a href="https://docs.guardianconnector.net/reference/gc-toolkit/gc-scripts-hub/dataset-importer">
-              {strings.uploadDocumentation}
-            </a>
-            .
-          </p>
+          {reimport ? (
+            <p>{strings.reimportEdits}</p>
+          ) : (
+            <p>
+              {strings.uploadMedia}{" "}
+              <a href="https://docs.guardianconnector.net/reference/gc-toolkit/gc-scripts-hub/dataset-importer">
+                {strings.uploadDocumentation}
+              </a>
+              .
+            </p>
+          )}
           {loading && (
             <div
               aria-label={strings.actionStaging}
@@ -814,13 +829,13 @@ export default function App() {
                 <dd>{staged.source_format}</dd>
               </div>
             )}
-            {needsIdentity && identity.length > 0 && (
+            {identity.length > 0 && (
               <div>
                 <dt>{strings.stepIdentity}</dt>
                 <dd>{identity.map(fieldLabel).join(" + ")}</dd>
               </div>
             )}
-            {needsIdentity && (
+            {(needsIdentity || reimport) && (
               <div>
                 <dt>{strings.policyLabel}</dt>
                 <dd>

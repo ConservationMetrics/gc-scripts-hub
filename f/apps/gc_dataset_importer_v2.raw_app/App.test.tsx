@@ -113,7 +113,7 @@ describe("Dataset importer", () => {
     await waitFor(() => expect(mockedBackend.list_datasets).toHaveBeenCalled());
 
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
-    expect(screen.getAllByRole("radio")).toHaveLength(4);
+    expect(screen.getAllByRole("radio")).toHaveLength(5);
     expect(
       screen
         .getAllByRole<HTMLInputElement>("radio")
@@ -145,6 +145,73 @@ describe("Dataset importer", () => {
     ).toHaveAccessibleDescription(
       /Add new records.*keep old values or use new ones.*Permanently delete existing records that are not in your file/,
     );
+  });
+
+  it("updates existing rows by Guardian Connector ID only for editable CSV reimports", async () => {
+    mockedBackend.stage_import.mockResolvedValue({
+      ...stagedImport,
+      fields: ["_gc_id", "Bird_Name"],
+      source_mapping: { _gc_id: "_id", Bird_Name: "Bird_Name" },
+      eligible_identity_fields: ["_gc_id"],
+    });
+    mockedBackend.preview_import.mockResolvedValue({
+      ...preview,
+      added: 0,
+      updated: 1,
+    });
+    render(<App />);
+    const option = screen.getByRole("radio", { name: "Reimport" });
+    expect(option).toHaveAccessibleDescription(
+      /editable.*_gc_id.*No records are added or deleted/,
+    );
+    fireEvent.click(option);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByRole("option", { name: "observations" });
+    fireEvent.change(screen.getByLabelText("Dataset"), {
+      target: { value: "observations" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.queryByText("Identity")).not.toBeInTheDocument();
+    const input = screen.getByLabelText(/Drop a file here/);
+    expect(input).toHaveAttribute("accept", ".csv");
+    fireEvent.drop(input.parentElement!, {
+      dataTransfer: { files: [new File(["{}"], "rows.json")] },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("supported file (csv)");
+    expect(mockedBackend.stage_import).not.toHaveBeenCalled();
+
+    const file = new File(
+      ["_gc_id,Bird_Name\nabc,Heron\n"],
+      "observations.editable.csv",
+    );
+    fireEvent.change(input, { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: "Stage upload" }));
+    await screen.findByRole("heading", { name: "Review import" });
+    expect(mockedBackend.stage_import).toHaveBeenCalledWith({
+      goal: "reimport",
+      target_table: "observations",
+      uploaded_file: expect.objectContaining({ name: file.name }),
+    });
+    expect(screen.getByText("_gc_id → _id")).toBeInTheDocument();
+    expect(screen.getByText("Imported records win")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+    const confirm = await screen.findByRole("button", {
+      name: "Confirm import",
+    });
+    expect(mockedBackend.preview_import).toHaveBeenCalledWith({
+      import_id: "import-1",
+      identity_fields: ["_gc_id"],
+      update_policy: "imported",
+    });
+    expect(screen.getByText("Rows updated").previousSibling).toHaveTextContent(
+      "1",
+    );
+    fireEvent.click(confirm);
+    await screen.findByText("Import applied successfully.");
+    expect(mockedBackend.apply_import).toHaveBeenCalledWith({
+      import_id: "import-1",
+      preview_id: "preview-1",
+    });
   });
 
   it("uses the conditional identity journey", async () => {

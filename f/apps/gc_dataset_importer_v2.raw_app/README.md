@@ -8,6 +8,7 @@ React 19 Windmill full-code app for Dataset Importer.
 - **Append** inserts every uploaded record without matching.
 - **Merge** adds unmatched records and retains existing unmatched records.
 - **Sync** adds unmatched records and deletes existing unmatched records.
+- **Reimport** updates existing records from an editable Guardian Connector CSV.
 
 Merge and Sync are possible because we enable the user to select up to three columns to use as "identity" as well as a conflict policy (imported wins, or existing wins).
 
@@ -37,6 +38,31 @@ Complete feature spec with acceptance criteria was written to [./SPEC.md](./SPEC
 
 Successful sources are stored under
 `/persistent-storage/datalake/<dataset>`.
+
+## Editing an exported dataset
+
+1. In Scripts Hub, run **Export: Postgres to CSV** with **Editable** enabled.
+   Use the resulting `<dataset>.editable.csv`. Raw CSV exports and view downloads
+   use a different format.
+2. Keep the headers and `_gc_id` values unchanged. Preserve IDs as text in
+   spreadsheets. To avoid overwriting other edits, include only the rows and
+   columns you intend to update, plus `_gc_id`.
+3. Choose **Reimport** and select the original dataset. Upload the edited CSV,
+   preview the changes and confirm. An unchanged editable export should show
+   zero changes.
+
+Reimport matches `_gc_id` to the stored warehouse key `_id`. Every ID must be
+present, unique in the file and already in the target. All other headers must
+match existing stored column names exactly. Uploaded cells replace stored
+values, including blanks. An unquoted empty cell stores SQL NULL and a quoted
+empty string (`""`) stores empty text. Reimport preserves omitted records and
+columns, warehouse keys and source field mappings. It cannot add records or
+columns, delete records or accept a table that already stores a column named
+`_gc_id`.
+
+Only the Reimport goal gives `_gc_id` this meaning. Other goals treat uploaded
+`_gc_id` as a source field. For connector-managed data, edit upstream so the
+next scheduled pull keeps your corrections.
 
 ## Editing app text
 
