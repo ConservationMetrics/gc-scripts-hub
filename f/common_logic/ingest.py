@@ -69,6 +69,7 @@ def _source_fields(rows):
 
 
 def _source_mapping(rows, existing_mapping=None, target_columns=None):
+    """Resolve original source names to stored columns for ordinary imports."""
     existing_mapping = existing_mapping or {}
     target_columns = set(target_columns or [])
     reverse = {}

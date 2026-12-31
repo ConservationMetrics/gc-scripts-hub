@@ -18,6 +18,7 @@ def test_prepare_sparse_rows(mock_db_connection):
     rows = [
         {
             "_id": "11",
+            "_gc_id": "external",
             "source_id": "question",
             "g__type": "Point",
             "g__coordinates": _json_value([1, 2]),
@@ -30,6 +31,7 @@ def test_prepare_sparse_rows(mock_db_connection):
     mapping = _source_mapping(rows)
     assert mapping["_id"] == "source_id"
     assert mapping["source_id"] not in {"_id", "source_id"}
+    assert mapping["_gc_id"] == "_gc_id"
     with psycopg.connect(mock_db_connection) as conn, conn.cursor() as cursor:
         _serialize_float_values(cursor, rows)
     prepared = list(_payloads("batch", rows, mapping))
@@ -41,6 +43,7 @@ def test_prepare_sparse_rows(mock_db_connection):
     assert [json.loads(payload) for _, _, payload in prepared] == [
         {
             "source_id": "11",
+            "_gc_id": "external",
             mapping["source_id"]: "question",
             "g__type": "Point",
             "g__coordinates": "[1, 2]",
