@@ -440,7 +440,13 @@ class StructuredDBWriter:
 
     def _get_existing_mappings(self, pgconn, table_name):
         with pgconn.cursor() as cursor:
-            return dict(fetch_column_mappings(cursor, table_name))
+            # V2 stores uploaded _id as data alongside the legacy key mapping.
+            # This writer still assigns its _id directly to the warehouse key.
+            return {
+                original: stored
+                for original, stored in fetch_column_mappings(cursor, table_name)
+                if original != "_id" or stored == "_id"
+            }
 
     def _create_missing_mappings(self, pgconn, table_name, missing_columns):
         """Generates and executes SQL statements to add missing mappings to the table.

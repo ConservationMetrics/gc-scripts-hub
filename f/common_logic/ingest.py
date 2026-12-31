@@ -255,20 +255,33 @@ def _dataset_is_eligible(cursor, table_name):
 
 
 def _dataset_mapping(cursor, table_name):
+    return _read_mappings(cursor, table_name)[0]
+
+
+def _read_mappings(cursor, table_name):
     mapping = {}
+    legacy = None
     columns_table = _columns_table_name(table_name)
     if _relation_exists(cursor, columns_table):
         for original, stored in fetch_column_mappings(
             cursor, columns_table, schema="public"
         ):
-            if original is None or original == "_id":
+            if original is None:
+                continue
+            if stored == "_id":
+                # Retain the old convention independently of the source mapping.
+                if legacy is not None and legacy != original:
+                    raise ImportValidationError(
+                        "Conflicting legacy mappings. Repair the warehouse key mapping."
+                    )
+                legacy = original
                 continue
             if original in mapping and mapping[original] != stored:
                 raise ImportValidationError(
                     f"The target dataset has conflicting mappings for '{original}'."
                 )
             mapping[original] = stored
-    return mapping
+    return mapping, legacy
 
 
 def _ensure_dataset_mapping(cursor, table_name, mapping):
@@ -281,24 +294,26 @@ def _ensure_dataset_mapping(cursor, table_name, mapping):
             _quoted_table(columns_table)
         )
     )
+    existing, _ = _read_mappings(cursor, table_name)
+    owners = {stored: original for original, stored in existing.items()}
     for original, stored in mapping.items():
-        if original == "_id":
-            continue
-        cursor.execute(
-            sql.SQL(
-                "SELECT original_column, sql_column FROM {} WHERE original_column = %s OR sql_column = %s"
-            ).format(_quoted_table(columns_table)),
-            (original, stored),
-        )
-        matches = cursor.fetchall()
-        if any(row != (original, stored) for row in matches):
+        if (
+            existing.get(original, stored) != stored
+            or owners.get(stored, original) != original
+        ):
             raise ImportValidationError(
                 "The dataset column mapping changed after this import was staged. Stage the import again."
             )
-        if not matches:
-            insert_column_mapping(
-                cursor, columns_table, original, stored, schema="public"
-            )
+        if original not in existing:
+            try:
+                insert_column_mapping(
+                    cursor, columns_table, original, stored, schema="public"
+                )
+            except errors.UniqueViolation as exc:
+                raise ImportValidationError(
+                    f"Cannot store the source mapping for '{original}'. "
+                    "Check unique constraints on the column mapping table."
+                ) from exc
 
 
 def _identity_stored(source_mapping, selected):
